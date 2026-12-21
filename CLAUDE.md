@@ -6,8 +6,8 @@ Herramienta de diagnóstico local para Windows 10/11. Flask en backend, SPA vani
 
 - **Backend:** Python + Flask (puerto 8765), un archivo por módulo en `analyzer/`
 - **Frontend:** HTML/CSS/JS vanilla — sidebar colapsable + overview + vista de módulo individual
-- **Dependencias:** `Flask`, `psutil`, `winreg` (stdlib), `wmi` (opcional, para temperaturas GPU)
-- **Persistencia:** SQLite — `history.db` (escaneos), `perf_history.db` (snapshots de rendimiento)
+- **Dependencias:** `Flask`, `psutil`, `waitress` (servidor), `winreg` (stdlib), `wmi` (opcional, para temperaturas GPU; no está en `requirements.txt`); `pytest` para desarrollo
+- **Persistencia:** SQLite — `history.db` (escaneos), `perf_history.db` (snapshots de rendimiento), `benchmark.db` (resultados del benchmark)
 
 ## Estructura
 
@@ -121,16 +121,20 @@ por_implementar.md          Backlog con estado actualizado (✓ = implementado)
 | POST | `/api/quickfix/energy-high` | Activa plan Alto Rendimiento (**escritura**) |
 | POST | `/api/quickfix/disable-startup` | Elimina entrada del registro Run (**escritura**) |
 | POST | `/api/quickfix/telemetry-off` | Desactiva telemetría Windows (**escritura**) |
-
-### Añadidos
-
-| Método | Ruta | Descripción |
-|--------|------|-------------|
 | GET | `/api/scan/hardening` | BitLocker, Secure Boot, TPM, Defender, UAC, SmartScreen |
 | GET | `/api/status/admin` | Si la app corre elevada |
 | GET | `/api/restore/status` | Protección del sistema y último punto |
 | POST | `/api/admin/elevate` | Relanza la app con UAC (**escritura**) |
 | POST | `/api/restore/create` | Crea un punto de restauración (**escritura**) |
+| POST | `/api/benchmark/run` | Ejecuta el benchmark de CPU y disco |
+| GET | `/api/benchmark/history` | Resultados anteriores del benchmark |
+| POST | `/api/diskmap/scan` | Tamaño de carpetas para el treemap |
+| POST | `/api/duplicates/scan` | Busca archivos duplicados |
+| POST | `/api/duplicates/delete` | Borra los duplicados elegidos (**escritura**) |
+| GET | `/api/notifications/status` | Estado del escaneo silencioso al arrancar |
+| POST | `/api/notifications/enable` | Activa el escaneo silencioso (**escritura**) |
+| POST | `/api/notifications/disable` | Desactiva el escaneo silencioso (**escritura**) |
+| POST | `/api/notifications/test` | Lanza una notificación de prueba |
 
 `/api/driver/uninstall` acepta `restore_point: true` en el cuerpo para crear un
 punto de restauración antes, y devuelve en `restore` qué pasó con él.
@@ -171,26 +175,21 @@ Todos los módulos de escaneo devuelven:
 
 ## Normas al editar
 
-- Los módulos de `analyzer/` son **stateless**: no guardan estado entre llamadas. Excepción: `history.py` y `perf_history.py` escriben a SQLite.
+- Los módulos de `analyzer/` son **stateless**: no guardan estado entre llamadas. Excepción: `history.py`, `perf_history.py` y `benchmark.py` escriben a SQLite.
 - El monitor de rendimiento (`perf`) **no** forma parte del escaneo general — es on-demand.
 - `boot` sí entra en el escaneo general: tarda menos de un segundo y su valor está
   justo ahí, al lado de `startup` (uno dice qué arranca, el otro cuánto cuesta).
 - `firewall-rules`, `software`, `defaults` y `bios` tampoco están en el escaneo general (on-demand).
-- `winget` emite en la página OEM del sistema, no en UTF-8. `updates.py` prueba `utf-8 → oem → cp1252 → latin-1`. No cambies esto.
 - Los encabezados de `winget` están en el idioma del sistema. El parser usa aliases bilingües.
 - Todas las operaciones de escritura requieren confirmación explícita del usuario en la UI.
-- No añadas dependencias externas sin actualizar `requirements.txt` y este fichero.
 - El thread `_perf_recorder` en `app.py` guarda un snapshot cada 300 s (5 min). Solo arranca con `__name__ == '__main__'`.
-
-## Normas añadidas
-
 - **Nunca llames a `subprocess` directamente desde un módulo**: usa `run`, `run_ps` o
   `run_ps_json` de `analyzer/_shell.py`. Son las que ponen `CREATE_NO_WINDOW` (sin eso
   el .exe compilado abre una ventana negra por cada llamada), resuelven la codificación
   y no lanzan excepciones. La única excepción justificada es `notifications.py`, que
   necesita `Popen` para no bloquear.
-- Windows emite en la página OEM del sistema, no en UTF-8. La cadena
-  `utf-8 → oem → cp1252 → latin-1` vive en `_shell._decode`. No la dupliques.
+- Windows (`winget` incluido) emite en la página OEM del sistema, no en UTF-8. La cadena
+  `utf-8 → oem → cp1252 → latin-1` vive en `_shell._decode`. No la cambies ni la dupliques.
 - PowerShell se invoca con `-EncodedCommand`: no hace falta escapar comillas y el shell
   no reinterpreta el contenido del script.
 - **Lo que decide si una acción es peligrosa se comprueba en el servidor, no solo en la
@@ -203,8 +202,8 @@ Todos los módulos de escaneo devuelven:
 - Los umbrales de detección de nombres generados al azar están calibrados sobre nombres
   reales (`analyzer/_text.py`). Subirlos "por si acaso" desactiva la detección entera:
   la entropía máxima de una cadena de 12 caracteres distintos es 3,58.
-- No añadas dependencias externas sin actualizar `requirements.txt`, `PCGuardian.spec`
-  (lista `hiddenimports`) y este fichero.
+- No añadas dependencias externas sin actualizar `requirements.txt`, los
+  `--hidden-import` de `COMPILAR_EXE.bat` si PyInstaller no las detecta, y este fichero.
 - **El evento 100 se pide en una consulta aparte.** En un equipo con muchos retrasos,
   los eventos 101 copan el tope de resultados y expulsan al 100, que es el único que
   trae los tiempos del arranque: quedaba una lista de culpables sin el total.
