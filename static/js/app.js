@@ -97,6 +97,7 @@ function navigateTo(id) {
       : id === 'diskmap'      ? 'Mapa de disco'
       : id === 'duplicates'   ? 'Archivos duplicados'
       : id === 'notifications'? 'Notificaciones'
+      : id === 'watch'        ? 'Vigilancia de cambios'
       : id === 'changes'      ? 'Registro de cambios'
       : (MODULE_META[id] ? MODULE_META[id].label : id);
   }
@@ -130,7 +131,7 @@ function navigateTo(id) {
 }
 
 const _SPECIAL_SECTIONS = ['history-section','perf-history-section',
-  'diskmap-section','duplicates-section','notifications-section','changes-section'];
+  'diskmap-section','duplicates-section','notifications-section','changes-section','watch-section'];
 
 // Vistas que no son una card: cada una vive en su propia sección del layout.
 const _SPECIAL_VIEWS = {
@@ -140,6 +141,7 @@ const _SPECIAL_VIEWS = {
   'duplicates':    () => showDuplicatesSection(),
   'notifications': () => showNotificationsSection(),
   'changes':       () => showChangesSection(),
+  'watch':         () => showWatchSection(),
 };
 
 function _hideHistorySection() {
@@ -2737,6 +2739,63 @@ async function undoChange(id, btn) {
   showChangesSection();
 }
 
+/* ── Vigilancia de cambios ───────────────────────────────────────────────── */
+const WATCH_SOURCES = { startup: 'Inicio', service: 'Servicio', task: 'Tarea' };
+const WATCH_KINDS = {
+  added: 'Nuevo', removed: 'Eliminado', changed: 'Modificado',
+  enabled: 'Activado', disabled: 'Desactivado',
+};
+
+async function showWatchSection() {
+  const body = _id('watch-body');
+  _id('watch-section')?.classList.remove('hidden');
+  try {
+    const events = await (await apiFetch('/api/watch/events')).json();
+    body.innerHTML = renderWatch(events);
+  } catch (e) {
+    body.innerHTML = `<div class="history-empty">Error: ${escHtml(e.message)}</div>`;
+  }
+}
+
+function renderWatch(events) {
+  if (!events.length) {
+    return '<div class="history-empty">No hay cambios anotados. La primera comprobación solo guarda el punto de partida.</div>';
+  }
+  const rows = events.map(e => `
+    <tr>
+      <td>${escHtml(e.ts.replace('T', ' '))}</td>
+      <td>${escHtml(WATCH_SOURCES[e.source] || e.source)}</td>
+      <td>${escHtml(WATCH_KINDS[e.kind] || e.kind)}</td>
+      <td>${escHtml(e.name)}
+        ${e.before ? `<div class="notif-desc">Antes: ${escHtml(e.before)}</div>` : ''}
+        ${e.detail ? `<div class="notif-desc">${escHtml(e.detail)}</div>` : ''}</td>
+    </tr>`).join('');
+  return `<table class="hist-table">
+    <thead><tr><th>Fecha</th><th>Tipo</th><th>Cambio</th><th>Elemento</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+}
+
+async function checkWatch() {
+  const btn = _id('btn-watch-check');
+  const status = _id('watch-status');
+  btn.disabled = true;
+  status.textContent = 'Comprobando…';
+  try {
+    const res = await apiFetch('/api/watch/check', { method: 'POST' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const parts = [data.events.length ? `${data.events.length} cambio(s) nuevos.` : 'Sin cambios nuevos.'];
+    if (data.baseline.length) parts.push(`Punto de partida guardado: ${data.baseline.join(', ')}.`);
+    if (data.failed.length) parts.push(`No se pudo consultar: ${data.failed.join(', ')}.`);
+    status.textContent = parts.join(' ');
+  } catch (e) {
+    status.textContent = 'Error: ' + e.message;
+  }
+  btn.disabled = false;
+  showWatchSection();
+}
+
 /* ── Benchmark rápido ────────────────────────────────────────────────────── */
 async function runBenchmark() {
   const btn  = document.getElementById('btn-benchmark');
@@ -3043,7 +3102,7 @@ function renderNotifications(enabled) {
   const stColor = enabled ? '#2ed573' : 'var(--text-muted)';
   const stLabel = enabled ? 'Activo' : 'Inactivo';
   const stDesc  = enabled
-    ? 'PC Guardian se ejecutará automáticamente al arrancar Windows y enviará una notificación si detecta problemas críticos.'
+    ? 'PC Guardian se ejecutará automáticamente al arrancar Windows y avisará cuando algo empeore o cambie lo que arranca solo.'
     : 'El escaneo automático al inicio está desactivado. Actívalo para recibir alertas sin tener que abrir la aplicación.';
 
   return `
@@ -3067,7 +3126,7 @@ function renderNotifications(enabled) {
         </div>
         <div class="notif-detail-item">
           <span class="notif-detail-icon">💬</span>
-          <span>Notificación toast de Windows solo si hay problemas críticos o advertencias</span>
+          <span>La primera vez resume lo que hay; después, notificación solo si algo empeora o aparece un programa de inicio, servicio o tarea</span>
         </div>
         <div class="notif-detail-item">
           <span class="notif-detail-icon">🔑</span>

@@ -95,6 +95,7 @@ def send_toast(title: str, message: str, verify: bool = False) -> bool:
 
 def run_silent_scan() -> dict:
     """Escaneo ligero para notificaciones al arrancar."""
+    from analyzer             import watch
     from analyzer.security    import analyze_security
     from analyzer.protection  import analyze_protection
     from analyzer.updates     import analyze_updates
@@ -117,11 +118,43 @@ def run_silent_scan() -> dict:
     danger  = sum(1 for r in results.values() if r.get("status") == "danger")
     warning = sum(1 for r in results.values() if r.get("status") == "warning")
 
-    if danger:
-        send_toast("⚠ PC Guardian — Problemas críticos",
-                   f"{danger} problema(s) crítico(s) detectados. Abre PC Guardian.")
-    elif warning:
-        send_toast("PC Guardian — Advertencias",
-                   f"{warning} módulo(s) requieren atención.")
+    # La vigilancia nunca debe impedir el aviso de lo que ya se sabe.
+    try:
+        peores = watch.compare_scan(results)
+    except Exception:
+        peores = None
+    try:
+        cambios = watch.alarming(watch.check_changes()["events"])
+    except Exception:
+        cambios = []
 
-    return {"danger": danger, "warning": warning}
+    aviso = _aviso(danger, warning, peores, cambios)
+    if aviso:
+        send_toast(*aviso)
+
+    return {"danger": danger, "warning": warning,
+            "worse": peores or [], "changes": cambios}
+
+
+def _aviso(danger: int, warning: int, peores, cambios: list):
+    """Título y texto del toast, o None si no hay nada que contar.
+
+    `peores` es None en el primer escaneo: sin con qué comparar, se resume lo
+    que hay. A partir de ahí solo se avisa de lo que ha cambiado a peor.
+    """
+    if peores is None and not cambios:
+        if danger:
+            return ("⚠ PC Guardian — Problemas críticos",
+                    f"{danger} problema(s) crítico(s) detectados. Abre PC Guardian.")
+        if warning:
+            return ("PC Guardian — Advertencias",
+                    f"{warning} módulo(s) requieren atención.")
+        return None
+    novedades = (peores or []) + cambios
+    if not novedades:
+        return None
+    texto = "; ".join(novedades[:3])
+    if len(novedades) > 3:
+        texto += f" y {len(novedades) - 3} más"
+    # Windows corta el texto del globo en 255 caracteres.
+    return ("⚠ PC Guardian — Hay cambios a revisar", texto[:250])

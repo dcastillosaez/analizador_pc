@@ -106,4 +106,6 @@
 - [x] **Punto de restauración antes de escribir** — se ofrece crear uno antes de desinstalar un controlador
 - [x] **Aviso de privilegios** — banner con reinicio por UAC en lugar de descubrir la falta de permisos módulo a módulo
 - [x] **Punto de restauración en el resto de operaciones** — instalar actualización de Windows, eliminar certificado, desinstalar programa
+- [x] **Vigilancia de cambios** — programas de inicio, servicios automáticos y tareas programadas que aparecen, desaparecen o cambian
+- [x] **Aviso cuando algo empeora** — el escaneo silencioso se compara con el anterior y solo notifica lo nuevo o agravado
 - [x] **Acciones reversibles** — duplicados a la Papelera, programas de inicio desactivados sin borrar la entrada y registro de cambios con opción de deshacer

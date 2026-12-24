@@ -37,7 +37,7 @@ from analyzer.software      import get_installed_software, uninstall_software
 from analyzer.quickfix      import (set_energy_plan_high, set_startup_enabled, disable_telemetry,
                                     active_energy_plan, telemetry_value)
 from analyzer.dns           import analyze_dns, set_dns, current_static_servers
-from analyzer              import changelog
+from analyzer              import changelog, watch
 from analyzer.firewall_rules import analyze_firewall_rules, delete_firewall_rule
 from analyzer.perf_history  import record as perf_record, get_history as perf_get_history
 from analyzer.benchmark     import run_benchmark, get_history as bench_get_history
@@ -207,6 +207,16 @@ def changes_list():
 @app.route("/api/changes/<int:change_id>/undo", methods=["POST"])
 def changes_undo(change_id):
     return jsonify(changelog.undo(change_id))
+
+
+@app.route("/api/watch/events")
+def watch_events():
+    return jsonify(watch.list_events())
+
+
+@app.route("/api/watch/check", methods=["POST"])
+def watch_check():
+    return jsonify(watch.check_changes())
 
 
 @app.route("/")
