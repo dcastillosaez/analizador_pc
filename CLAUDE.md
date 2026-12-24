@@ -66,10 +66,13 @@ analyzer/
   benchmark.py              CPU (criba de primos) + disco R/W, historial en SQLite
   diskmap.py                Tamaño de carpetas para el treemap
   duplicates.py             Archivos duplicados por hash
-  notifications.py          Escaneo silencioso al arrancar + toast
+  notifications.py          Escaneo silencioso al arrancar + toast (solo si algo empeora)
+  watch.py                  Vigila inicio, servicios automáticos y tareas programadas, y
+                            compara cada escaneo silencioso con el anterior (watch.db)
 tests/test_parsers.py       Tests de parsers y heurísticas contra salidas fijadas
 tests/test_reversibles.py   Tests de Papelera, inicio reversible, registro y deshacer
 tests/test_seguridad.py     Tests de la protección de la API y de las operaciones de escritura
+tests/test_watch.py         Tests de la vigilancia de cambios y del aviso
 templates/index.html        SPA: sidebar + topbar + content-area + secciones history/perf-history
 static/css/style.css        Dark theme + light theme; sin frameworks CSS externos
 static/js/app.js            Vanilla JS — navegación, scan global/individual, renders por módulo
@@ -125,6 +128,8 @@ por_implementar.md          Backlog con estado actualizado (✓ = implementado)
 | POST | `/api/quickfix/energy-high` | Activa plan Alto Rendimiento (**escritura**) |
 | POST | `/api/quickfix/disable-startup` | Desactiva un programa de inicio sin borrarlo (**escritura**) |
 | POST | `/api/quickfix/enable-startup` | Lo reactiva (**escritura**) |
+| GET | `/api/watch/events` | Cambios detectados en inicio, servicios y tareas |
+| POST | `/api/watch/check` | Compara con la foto anterior y anota los cambios |
 | GET | `/api/changes` | Registro de cambios hechos por la app |
 | POST | `/api/changes/<id>/undo` | Deshace un cambio (**escritura**) |
 | POST | `/api/quickfix/telemetry-off` | Desactiva telemetría Windows (**escritura**) |
@@ -183,7 +188,7 @@ Todos los módulos de escaneo devuelven:
 
 ## Normas al editar
 
-- Los módulos de `analyzer/` son **stateless**: no guardan estado entre llamadas. Excepción: `history.py`, `perf_history.py`, `benchmark.py` y `changelog.py` escriben a SQLite.
+- Los módulos de `analyzer/` son **stateless**: no guardan estado entre llamadas. Excepción: `history.py`, `perf_history.py`, `benchmark.py`, `changelog.py` y `watch.py` escriben a SQLite.
 - El monitor de rendimiento (`perf`) **no** forma parte del escaneo general — es on-demand.
 - `boot` sí entra en el escaneo general: tarda menos de un segundo y su valor está
   justo ahí, al lado de `startup` (uno dice qué arranca, el otro cuánto cuesta).
@@ -224,6 +229,9 @@ Todos los módulos de escaneo devuelven:
   así que quien lo distingue es `is_admin()`: son cosas distintas y el usuario
   necesita saber cuál le toca. Los eventos aparecen tras
   arranques completos, no al reanudar desde suspensión.
+- **En la vigilancia, una consulta fallida no es una lista vacía.** Los colectores de
+  `watch.py` devuelven `None` si fallan y se conserva la foto anterior; además hay una
+  foto por nivel de privilegios, porque sin elevación no se ven las mismas tareas.
 - **La versión vive solo en `analyzer/_version.py`.** De ahí salen el pie del sidebar
   (por Jinja), `/api/version` y `version_info.txt`, que `COMPILAR_EXE.bat` regenera
   antes de compilar. Al subirla, actualiza también el encabezado del README y pon
@@ -257,7 +265,7 @@ Todos los módulos de escaneo devuelven:
   extraíbles no hay Papelera, así que `_recycle` se niega a borrar.
 - **Toda operación de escritura se anota con `_anotar` en `app.py`.** Los datos para
   deshacer se guardan en el servidor; el cliente solo envía el identificador.
-- Las bases de datos (`history.db`, `perf_history.db`, `benchmark.db`, `changes.db`) viven en
+- Las bases de datos (`history.db`, `perf_history.db`, `benchmark.db`, `changes.db`, `watch.db`) viven en
   `%LOCALAPPDATA%\PCGuardian` a través de `_storage.db_path()`, nunca junto al código:
   bajo `Program Files` la carpeta es de solo lectura, y compilada con PyInstaller
   `__file__` apunta a una temporal que Windows borra al cerrar, así que el historial

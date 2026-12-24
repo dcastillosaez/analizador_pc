@@ -153,6 +153,9 @@ El botón **Escanear Sistema** ejecuta los módulos del escaneo general en secue
 ### Historial de escaneos
 Cada escaneo global se guarda automáticamente en SQLite. La sección **Historial** muestra fecha, score y estado por módulo. Botón **Comparar** para ver diff visual entre un escaneo histórico y el actual (↑ Mejoró / ↓ Empeoró / → Sin cambio).
 
+### Vigilancia de cambios y avisos
+La sección **Vigilancia** anota los programas de inicio, servicios automáticos y tareas programadas que aparecen, desaparecen o cambian entre una comprobación y la siguiente. Si activas el escaneo al arrancar Windows (**Notificaciones**), la primera vez resume lo que hay y después solo avisa cuando algo empeora o cambia lo que arranca solo.
+
 ### Acciones rápidas (quickfix)
 Desde los resultados del análisis, botones para aplicar fixes con un clic:
 - **Energía:** cambiar a plan Alto Rendimiento

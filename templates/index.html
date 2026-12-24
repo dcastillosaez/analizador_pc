@@ -419,6 +419,14 @@
         </div>
 
         <div class="nav-group-label">Historial</div>
+        <div class="nav-item" id="nav-item-watch" onclick="navigateTo('watch')" tabindex="0" title="Vigilancia de cambios" role="button" aria-label="Vigilancia de cambios">
+          <div class="nav-item-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>
+            </svg>
+          </div>
+          <span class="nav-item-label">Vigilancia</span>
+        </div>
         <div class="nav-item" id="nav-item-changes" onclick="navigateTo('changes')" tabindex="0" title="Registro de cambios" role="button" aria-label="Registro de cambios">
           <div class="nav-item-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -709,6 +717,21 @@
       <div id="dup-body">
         <div class="empty-state" style="padding:40px 0"><span class="empty-emoji">📋</span><p>Introduce una ruta y pulsa "Buscar duplicados".</p></div>
       </div>
+    </div>
+
+    <!-- ── VIGILANCIA DE CAMBIOS ─────────────────────────────────────────── -->
+    <div id="watch-section" class="history-section hidden">
+      <div class="history-header">
+        <button class="module-back-btn" onclick="navigateTo('overview')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M19 12H5"/><polyline points="12 19 5 12 12 5"/></svg>
+          Resumen
+        </button>
+        <h2 class="history-title">Vigilancia de cambios</h2>
+        <button class="btn-quickfix" id="btn-watch-check" onclick="checkWatch()">Comprobar ahora</button>
+      </div>
+      <p class="notif-desc">Anota los programas de inicio, servicios automáticos y tareas programadas que aparecen, desaparecen o cambian entre una comprobación y la siguiente.</p>
+      <p class="notif-desc" id="watch-status" aria-live="polite"></p>
+      <div id="watch-body"></div>
     </div>
 
     <!-- ── REGISTRO DE CAMBIOS ───────────────────────────────────────────── -->

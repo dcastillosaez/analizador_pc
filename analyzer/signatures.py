@@ -65,10 +65,11 @@ def check_signatures(paths: list[str]) -> dict[str, dict]:
         if not p:
             continue
         clave = p.lower()
-        if clave in _cache or clave in unicas:
+        if clave in unicas:
             continue
         unicas.append(clave)
-        pendientes.append(p)
+        if clave not in _cache:
+            pendientes.append(p)
 
     for i in range(0, len(pendientes), MAX_BATCH):
         lote = pendientes[i:i + MAX_BATCH]
