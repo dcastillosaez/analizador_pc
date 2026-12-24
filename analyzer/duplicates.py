@@ -4,6 +4,8 @@ import hashlib
 import os
 from collections import defaultdict
 
+from ._recycle import enviar_a_papelera
+
 _MIN_SIZE  = 1024          # ignorar archivos < 1 KB
 _MAX_FILES = 8000
 _SKIP_DIRS = {"$RECYCLE.BIN", "System Volume Information", ".git",
@@ -130,14 +132,15 @@ def delete_files(paths: list, keep: str) -> dict:
                 errors.append(f"{os.path.basename(p)}: {motivo}")
                 continue
             size = os.path.getsize(p)
-            os.unlink(p)
+            enviar_a_papelera(p)
             freed += size
             deleted.append(p)
         except Exception as e:
             errors.append(f"{p}: {e}")
 
-    msg = (f"{len(deleted)} archivo(s) eliminado(s), {_fmt(freed)} liberados."
-           if deleted else "No se eliminó ningún archivo.")
+    msg = (f"{len(deleted)} archivo(s) enviado(s) a la Papelera ({_fmt(freed)}). "
+           "El espacio se libera al vaciarla."
+           if deleted else "No se envió ningún archivo a la Papelera.")
     if errors:
         msg += "\n\nOmitidos:\n" + "\n".join(errors[:10])
     return {

@@ -34,8 +34,10 @@ from analyzer.connections   import analyze_connections
 from analyzer.processes     import get_top_processes, kill_process
 from analyzer.history       import save_scan as hist_save, list_scans as hist_list, delete_scan as hist_delete
 from analyzer.software      import get_installed_software, uninstall_software
-from analyzer.quickfix      import set_energy_plan_high, disable_startup_item, disable_telemetry
-from analyzer.dns           import analyze_dns, set_dns
+from analyzer.quickfix      import (set_energy_plan_high, set_startup_enabled, disable_telemetry,
+                                    active_energy_plan, telemetry_value)
+from analyzer.dns           import analyze_dns, set_dns, current_static_servers
+from analyzer              import changelog
 from analyzer.firewall_rules import analyze_firewall_rules, delete_firewall_rule
 from analyzer.perf_history  import record as perf_record, get_history as perf_get_history
 from analyzer.benchmark     import run_benchmark, get_history as bench_get_history
@@ -186,6 +188,27 @@ def _punto_de_restauracion_si_procede(descripcion: str):
     return create_restore_point(descripcion)
 
 
+def _anotar(resultado: dict, descripcion: str, kind=None, undo=None) -> dict:
+    """Deja en el registro de cambios las operaciones que han salido bien."""
+    if resultado.get("ok") or resultado.get("success"):
+        changelog.record(descripcion, kind, undo)
+    return resultado
+
+
+def _cuerpo() -> dict:
+    return request.get_json(force=True, silent=True) or {}
+
+
+@app.route("/api/changes")
+def changes_list():
+    return jsonify(changelog.list_changes())
+
+
+@app.route("/api/changes/<int:change_id>/undo", methods=["POST"])
+def changes_undo(change_id):
+    return jsonify(changelog.undo(change_id))
+
+
 @app.route("/")
 def index():
     bust = str(int(os.path.getmtime(os.path.join(_BASE, "static", "js", "app.js"))))
@@ -220,7 +243,8 @@ def scan_drivers():
 def do_driver_update():
     body = request.get_json(silent=True) or {}
     device_id = body.get("device_id", "")
-    return jsonify(update_driver(device_id))
+    return jsonify(_anotar(update_driver(device_id),
+                           f"Buscada actualización del controlador {device_id}"))
 
 @app.route("/api/driver/uninstall", methods=["POST"])
 def do_driver_uninstall():
@@ -229,6 +253,7 @@ def do_driver_uninstall():
         "PC Guardian - antes de desinstalar un controlador")
     result = uninstall_driver(body.get("device_id", ""))
     result["restore"] = restore
+    _anotar(result, f"Desinstalado el dispositivo {body.get('device_id', '')}")
     return jsonify(result)
 
 @app.route("/api/scan/protection")
@@ -253,7 +278,8 @@ def scan_privacy():
 
 @app.route("/api/privacy/clean-temp", methods=["POST"])
 def privacy_clean_temp():
-    return jsonify(clean_temp())
+    res = clean_temp()
+    return jsonify(_anotar(res, res.get("message", "Limpieza de temporales")))
 
 @app.route("/api/scan/connectivity")
 def scan_connectivity():
@@ -282,7 +308,11 @@ def scan_certs():
 @app.route("/api/cert/delete", methods=["POST"])
 def do_cert_delete():
     body = request.get_json(silent=True) or {}
-    return jsonify(delete_cert(body.get("store_path",""), body.get("thumbprint","")))
+    restore = _punto_de_restauracion_si_procede(
+        "PC Guardian - antes de eliminar un certificado")
+    result = delete_cert(body.get("store_path", ""), body.get("thumbprint", ""))
+    result["restore"] = restore
+    return jsonify(_anotar(result, f"Eliminado el certificado {body.get('thumbprint', '')}"))
 
 @app.route("/api/scan/wifi")
 def scan_wifi():
@@ -294,7 +324,11 @@ def scan_wupdates():
 
 @app.route("/api/wupdate/apply/<path:update_id>", methods=["POST"])
 def do_windows_update(update_id):
-    return jsonify(apply_windows_update(update_id))
+    restore = _punto_de_restauracion_si_procede(
+        "PC Guardian - antes de instalar una actualización")
+    result = apply_windows_update(update_id)
+    result["restore"] = restore
+    return jsonify(_anotar(result, f"Instalada la actualización de Windows {update_id}"))
 
 @app.route("/api/scan/services")
 def scan_services():
@@ -310,7 +344,7 @@ def scan_processes():
 
 @app.route("/api/processes/<int:pid>/kill", methods=["POST"])
 def do_kill_process(pid):
-    return jsonify(kill_process(pid))
+    return jsonify(_anotar(kill_process(pid), f"Terminado el proceso con PID {pid}"))
 
 @app.route("/api/history/save", methods=["POST"])
 def history_save():
@@ -334,8 +368,12 @@ def scan_software():
 
 @app.route("/api/software/uninstall", methods=["POST"])
 def do_uninstall():
-    body = request.get_json(force=True, silent=True) or {}
-    return jsonify(uninstall_software(body.get("name", "")))
+    name = _cuerpo().get("name", "")
+    restore = _punto_de_restauracion_si_procede(
+        "PC Guardian - antes de desinstalar un programa")
+    result = uninstall_software(name)
+    result["restore"] = restore
+    return jsonify(_anotar(result, f"Desinstalado el programa {name}"))
 
 @app.route("/api/scan/boot")
 def scan_boot():
@@ -356,20 +394,33 @@ def defaults_open_settings():
 
 @app.route("/api/quickfix/energy-high", methods=["POST"])
 def qf_energy():
-    return jsonify(set_energy_plan_high())
+    anterior = active_energy_plan()
+    return jsonify(_anotar(
+        set_energy_plan_high(), "Activado el plan de energía de Alto Rendimiento",
+        "energy", {"guid": anterior} if anterior else None))
+
+def _cambiar_inicio(enabled: bool):
+    body = _cuerpo()
+    entrada = {k: body.get(k, "") for k in ("hive", "key", "name")}
+    verbo = "Reactivado" if enabled else "Desactivado"
+    return jsonify(_anotar(
+        set_startup_enabled(entrada["hive"], entrada["key"], entrada["name"], enabled),
+        f"{verbo} el programa de inicio {entrada['name']}",
+        "startup", {**entrada, "enabled": not enabled}))
 
 @app.route("/api/quickfix/disable-startup", methods=["POST"])
 def qf_disable_startup():
-    body = request.get_json(force=True, silent=True) or {}
-    return jsonify(disable_startup_item(
-        body.get("hive", ""),
-        body.get("key", ""),
-        body.get("name", ""),
-    ))
+    return _cambiar_inicio(False)
+
+@app.route("/api/quickfix/enable-startup", methods=["POST"])
+def qf_enable_startup():
+    return _cambiar_inicio(True)
 
 @app.route("/api/quickfix/telemetry-off", methods=["POST"])
 def qf_telemetry():
-    return jsonify(disable_telemetry())
+    anterior = telemetry_value()
+    return jsonify(_anotar(disable_telemetry(), "Desactivada la telemetría de Windows",
+                           "telemetry", {"value": anterior}))
 
 @app.route("/api/scan/dns")
 def scan_dns():
@@ -378,7 +429,12 @@ def scan_dns():
 @app.route("/api/dns/set", methods=["POST"])
 def dns_set():
     body = request.get_json(force=True, silent=True) or {}
-    return jsonify(set_dns(body.get("interface", ""), body.get("dns1", ""), body.get("dns2", "")))
+    iface = body.get("interface", "")
+    anterior = current_static_servers(iface) if iface else None
+    return jsonify(_anotar(
+        set_dns(iface, body.get("dns1", ""), body.get("dns2", "")),
+        f"Cambiado el DNS de {iface} a {body.get('dns1', '')}", "dns",
+        None if anterior is None else {"interface": iface, "servers": anterior}))
 
 @app.route("/api/scan/firewall-rules")
 def scan_firewall_rules():
@@ -387,7 +443,8 @@ def scan_firewall_rules():
 @app.route("/api/firewall-rules/delete", methods=["POST"])
 def do_delete_fw_rule():
     body = request.get_json(force=True, silent=True) or {}
-    return jsonify(delete_firewall_rule(body.get("name", "")))
+    name = body.get("name", "")
+    return jsonify(_anotar(delete_firewall_rule(name), f"Eliminada la regla de firewall {name}"))
 
 @app.route("/api/perf/history")
 def perf_history_get():
@@ -417,7 +474,10 @@ def do_dup_delete():
     paths = body.get("paths", [])
     if not isinstance(paths, list):
         return jsonify({"ok": False, "msg": "Se esperaba una lista de rutas."})
-    return jsonify(dup_delete(paths, body.get("keep", "")))
+    res = dup_delete(paths, body.get("keep", ""))
+    if res.get("deleted"):
+        changelog.record(f"{res['deleted']} duplicado(s) de {body.get('keep', '')} enviados a la Papelera")
+    return jsonify(res)
 
 @app.route("/api/notifications/status")
 def notif_status():
@@ -441,7 +501,7 @@ def notif_test():
 
 @app.route("/api/update/<path:package_id>", methods=["POST"])
 def do_update(package_id):
-    return jsonify(update_package(package_id))
+    return jsonify(_anotar(update_package(package_id), f"Actualizado el paquete {package_id}"))
 
 
 def _open_browser():

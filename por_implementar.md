@@ -105,4 +105,5 @@
 - [x] **Firma digital de ejecutables** — Authenticode en el análisis de seguridad: un binario en carpeta temporal es un instalador normal si está firmado, y la combinación típica de malware si no lo está
 - [x] **Punto de restauración antes de escribir** — se ofrece crear uno antes de desinstalar un controlador
 - [x] **Aviso de privilegios** — banner con reinicio por UAC en lugar de descubrir la falta de permisos módulo a módulo
-- [ ] **Punto de restauración en el resto de operaciones** — instalar actualización de Windows, eliminar certificado, desinstalar programa
+- [x] **Punto de restauración en el resto de operaciones** — instalar actualización de Windows, eliminar certificado, desinstalar programa
+- [x] **Acciones reversibles** — duplicados a la Papelera, programas de inicio desactivados sin borrar la entrada y registro de cambios con opción de deshacer

@@ -131,11 +131,20 @@ class TestDeshabilitarInicio:
     RUN = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
 
     @pytest.fixture
-    def borrados(self, monkeypatch):
+    def cambios(self, monkeypatch):
         vistos = []
-        monkeypatch.setattr(quickfix.winreg, "OpenKey", lambda *a: a)
-        monkeypatch.setattr(quickfix.winreg, "CloseKey", lambda k: None)
-        monkeypatch.setattr(quickfix.winreg, "DeleteValue", lambda k, n: vistos.append(n))
+
+        class Clave:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        monkeypatch.setattr(quickfix.winreg, "OpenKey", lambda *a: Clave())
+        monkeypatch.setattr(quickfix.winreg, "QueryValueEx", lambda k, n: ("x.exe", 1))
+        monkeypatch.setattr(quickfix, "set_enabled",
+                            lambda h, k, n, e: vistos.append((n, e)))
         return vistos
 
     @pytest.mark.parametrize("hive,clave,nombre", [
@@ -144,20 +153,23 @@ class TestDeshabilitarInicio:
         ("HKCU", r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", "App"),
         ("HKCU", RUN, ""),
     ])
-    def test_rechaza_lo_que_no_es_inicio(self, borrados, hive, clave, nombre):
-        assert quickfix.disable_startup_item(hive, clave, nombre)["ok"] is False
-        assert borrados == []
+    def test_rechaza_lo_que_no_es_inicio(self, cambios, hive, clave, nombre):
+        assert quickfix.set_startup_enabled(hive, clave, nombre, False)["ok"] is False
+        assert cambios == []
 
-    def test_acepta_una_entrada_run(self, borrados):
-        assert quickfix.disable_startup_item("HKCU", self.RUN, "App")["ok"] is True
-        assert borrados == ["App"]
+    @pytest.mark.parametrize("activar", [True, False])
+    def test_cambia_una_entrada_run(self, cambios, activar):
+        assert quickfix.set_startup_enabled("HKCU", self.RUN, "App", activar)["ok"] is True
+        assert cambios == [("App", activar)]
 
 
 # ── Duplicados ────────────────────────────────────────────────────────────────
 
 class TestBorrarDuplicados:
     @pytest.fixture
-    def archivos(self, tmp_path):
+    def archivos(self, tmp_path, monkeypatch):
+        # La Papelera real no se toca: aquí importa qué se decide borrar.
+        monkeypatch.setattr(duplicates, "enviar_a_papelera", os.unlink)
         for nombre, datos in (("a", b"igual"), ("b", b"igual"), ("c", b"otros")):
             (tmp_path / nombre).write_bytes(datos)
         return tmp_path
