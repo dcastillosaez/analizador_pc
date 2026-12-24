@@ -66,6 +66,7 @@ analyzer/
   duplicates.py             Archivos duplicados por hash
   notifications.py          Escaneo silencioso al arrancar + toast
 tests/test_parsers.py       Tests de parsers y heurísticas contra salidas fijadas
+tests/test_seguridad.py     Tests de la protección de la API y de las operaciones de escritura
 templates/index.html        SPA: sidebar + topbar + content-area + secciones history/perf-history
 static/css/style.css        Dark theme + light theme; sin frameworks CSS externos
 static/js/app.js            Vanilla JS — navegación, scan global/individual, renders por módulo
@@ -232,6 +233,17 @@ Todos los módulos de escaneo devuelven:
   clave `UserChoice` con un hash sobre SID + extensión + ProgId cuyo algoritmo no está
   documentado; si se escribe el ProgId a mano, el sistema detecta la manipulación y
   revierte la asociación. Por eso `defaults.py` solo lee y abre `ms-settings:defaultapps`.
+- **Toda llamada a la API desde `app.js` usa `apiFetch`, nunca `fetch`.** El servidor
+  rechaza con un 403 las escrituras sin el token de sesión (`X-PCGuardian-Token`), con
+  un `Origin` ajeno o con un `Host` que no sea local: escuchar en 127.0.0.1 no impide
+  que otra web abierta en el navegador lance peticiones a este puerto.
+- **En un script de PowerShell, los datos se insertan solo con `_shell.ps_quote`.**
+  `-EncodedCommand` protege del shell, no del propio PowerShell: entre comillas dobles se
+  ejecuta `$(...)`, y las comillas tipográficas cierran un literal igual que la recta.
+- **En un `onclick`, los datos se insertan con `jsAttr`, sin comillas alrededor.**
+  `escHtml` no escapa la barra invertida y `PCI\VEN` llegaba como `PCIVEN`.
+- **La limpieza de temporales conserva lo modificado en las últimas 24 h y la carpeta
+  `_MEIPASS`**: el EXE de un solo archivo se ejecuta desde dentro de `%TEMP%`.
 - Las bases de datos (`history.db`, `perf_history.db`, `benchmark.db`) viven en
   `%LOCALAPPDATA%\PCGuardian` a través de `_storage.db_path()`, nunca junto al código:
   bajo `Program Files` la carpeta es de solo lectura, y compilada con PyInstaller

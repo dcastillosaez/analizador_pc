@@ -4,6 +4,8 @@ y eventos críticos del sistema (BSODs, fallos de aplicación).
 """
 import os
 import re
+import shutil
+import sys
 import time
 import datetime
 import winreg
@@ -93,25 +95,87 @@ _TEMP_DIRS = [
     r"C:\Windows\Prefetch",
 ]
 
+# Lo tocado hace menos de esto puede ser de un programa abierto o un instalador.
+_EDAD_MINIMA_S = 24 * 3600
+
+
+def _carpetas_temporales() -> list[str]:
+    """TEMP y TMP suelen ser la misma carpeta: se devuelve una sola vez."""
+    vistas = {}
+    for d in _TEMP_DIRS:
+        if d and os.path.isdir(d):
+            vistas.setdefault(os.path.normcase(os.path.realpath(d)), d)
+    return list(vistas.values())
+
+
+def _es_carpeta_propia(ruta: str) -> bool:
+    """El EXE de un solo archivo se ejecuta desde una carpeta dentro de %TEMP%."""
+    propia = getattr(sys, "_MEIPASS", None)
+    if not propia:
+        return False
+    propia = os.path.normcase(os.path.realpath(propia))
+    ruta = os.path.normcase(os.path.realpath(ruta))
+    return propia == ruta or propia.startswith(ruta + os.sep)
+
+
+def _medir(entry: Path) -> tuple[int, int, float]:
+    """(bytes, archivos, modificación más reciente) de un archivo o carpeta."""
+    st = entry.lstat()
+    if not entry.is_dir() or entry.is_symlink():
+        return st.st_size, 1, st.st_mtime
+    total, n, reciente = 0, 0, st.st_mtime
+    # scandir ya trae tamaño y fecha en Windows: evita una llamada por archivo.
+    pendientes = [str(entry)]
+    while pendientes:
+        try:
+            with os.scandir(pendientes.pop()) as hijos:
+                for hijo in hijos:
+                    st = hijo.stat(follow_symlinks=False)
+                    reciente = max(reciente, st.st_mtime)
+                    if hijo.is_dir(follow_symlinks=False):
+                        # Una unión lleva fuera de la carpeta temporal.
+                        if not getattr(st, "st_reparse_tag", 0):
+                            pendientes.append(hijo.path)
+                    else:
+                        total += st.st_size
+                        n += 1
+        except OSError:
+            continue
+    return total, n, reciente
+
+
+def _entradas_limpiables(carpeta: str):
+    """Genera (entrada, bytes, archivos) de lo que se puede borrar sin riesgo.
+
+    La usan el recuento y la limpieza, para que lo anunciado sea lo que se borra.
+    Una carpeta se conserva entera si contiene algo reciente.
+    """
+    limite = time.time() - _EDAD_MINIMA_S
+    try:
+        entradas = list(Path(carpeta).iterdir())
+    except OSError:
+        return
+    for entry in entradas:
+        try:
+            if _es_carpeta_propia(str(entry)):
+                continue
+            size, n, reciente = _medir(entry)
+        except OSError:
+            continue
+        if reciente <= limite:
+            yield entry, size, n
+
+
 def _scan_temp() -> dict:
     total_bytes = 0
     total_files = 0
     accessible_dirs = []
 
-    for d in _TEMP_DIRS:
-        if not d or not os.path.isdir(d):
-            continue
+    for d in _carpetas_temporales():
         accessible_dirs.append(d)
-        try:
-            for entry in Path(d).rglob("*"):
-                try:
-                    if entry.is_file():
-                        total_bytes += entry.stat().st_size
-                        total_files += 1
-                except Exception:
-                    pass
-        except PermissionError:
-            pass
+        for _, size, n in _entradas_limpiables(d):
+            total_bytes += size
+            total_files += n
 
     gb   = total_bytes / 1024**3
     mb   = total_bytes / 1024**2
@@ -277,24 +341,21 @@ def clean_temp() -> dict:
     deleted_files = 0
     errors = 0
 
-    for d in _TEMP_DIRS:
-        if not d or not os.path.isdir(d):
-            continue
-        try:
-            for entry in Path(d).iterdir():
-                try:
-                    if entry.is_file():
-                        size = entry.stat().st_size
-                        entry.unlink()
-                        deleted_bytes += size
-                        deleted_files += 1
-                    elif entry.is_dir():
-                        import shutil
-                        shutil.rmtree(entry, ignore_errors=True)
-                except Exception:
-                    errors += 1
-        except Exception:
-            errors += 1
+    for d in _carpetas_temporales():
+        for entry, size, n in _entradas_limpiables(d):
+            try:
+                if entry.is_dir() and not entry.is_symlink():
+                    shutil.rmtree(entry, ignore_errors=True)
+                    if entry.exists():          # quedó algo en uso o sin permiso
+                        errors += 1
+                        resto, n_resto, _ = _medir(entry)
+                        size, n = max(0, size - resto), max(0, n - n_resto)
+                else:
+                    entry.unlink()
+                deleted_bytes += size
+                deleted_files += n
+            except OSError:
+                errors += 1
 
     gb   = deleted_bytes / 1024**3
     mb   = deleted_bytes / 1024**2
@@ -305,5 +366,6 @@ def clean_temp() -> dict:
         "deleted_files": deleted_files,
         "deleted_size":  size,
         "errors":        errors,
-        "message":       f"Eliminados {deleted_files:,} archivos ({size} liberados).",
+        "message":       (f"Eliminados {deleted_files:,} archivos ({size} liberados). "
+                          "Se conserva lo modificado en las últimas 24 horas."),
     }

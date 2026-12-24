@@ -1,4 +1,5 @@
 import os
+import secrets
 import sys
 import threading
 import time
@@ -60,6 +61,45 @@ app = Flask(
     template_folder=os.path.join(_BASE, "templates"),
     static_folder=os.path.join(_BASE, "static"),
 )
+
+
+# ── Defensa frente a otras webs ───────────────────────────────────────────────
+# Escuchar en 127.0.0.1 no basta: cualquier página abierta en el navegador puede
+# lanzar peticiones a este puerto.
+_HOSTS_LOCALES = {"127.0.0.1", "localhost"}
+_API_TOKEN = secrets.token_urlsafe(32)      # nuevo en cada arranque
+
+
+def _rechazar(msg: str):
+    return jsonify({"ok": False, "success": False, "status": "danger",
+                    "msg": msg, "message": msg, "summary": msg, "items": []}), 403
+
+
+@app.before_request
+def _proteger_api():
+    # Un dominio ajeno que resuelva a 127.0.0.1 (DNS rebinding) sería «mismo
+    # origen» para el navegador; lo delata la cabecera Host.
+    if request.host.rsplit(":", 1)[0].lower() not in _HOSTS_LOCALES:
+        return _rechazar("Host no permitido.")
+
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return None
+
+    origen = request.headers.get("Origin")
+    if origen is not None and origen != f"http://{request.host}":
+        return _rechazar("Origen no permitido.")
+    token = request.headers.get("X-PCGuardian-Token", "")
+    if not secrets.compare_digest(token.encode(), _API_TOKEN.encode()):
+        return _rechazar("La sesión ha caducado. Recarga la página y vuelve a intentarlo.")
+    return None
+
+
+@app.after_request
+def _impedir_incrustacion(resp):
+    """Dentro de un iframe ajeno se podrían robar clics sobre los botones."""
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+    return resp
 
 
 @app.errorhandler(Exception)
@@ -149,7 +189,10 @@ def _punto_de_restauracion_si_procede(descripcion: str):
 @app.route("/")
 def index():
     bust = str(int(os.path.getmtime(os.path.join(_BASE, "static", "js", "app.js"))))
-    return render_template("index.html", cache_bust=bust, app_version=__version__)
+    resp = app.make_response(render_template(
+        "index.html", cache_bust=bust, app_version=__version__, api_token=_API_TOKEN))
+    resp.headers["Cache-Control"] = "no-store"      # el token caduca al reiniciar
+    return resp
 
 
 @app.route("/api/version")
@@ -374,7 +417,7 @@ def do_dup_delete():
     paths = body.get("paths", [])
     if not isinstance(paths, list):
         return jsonify({"ok": False, "msg": "Se esperaba una lista de rutas."})
-    return jsonify(dup_delete(paths))
+    return jsonify(dup_delete(paths, body.get("keep", "")))
 
 @app.route("/api/notifications/status")
 def notif_status():
@@ -390,8 +433,10 @@ def notif_disable():
 
 @app.route("/api/notifications/test", methods=["POST"])
 def notif_test():
-    send_toast("PC Guardian — Prueba", "Las notificaciones están funcionando correctamente.")
-    return jsonify({"ok": True, "msg": "Notificación de prueba enviada."})
+    ok = send_toast("PC Guardian — Prueba",
+                    "Las notificaciones están funcionando correctamente.", verify=True)
+    return jsonify({"ok": ok, "msg": "Notificación de prueba enviada." if ok
+                    else "Windows no pudo mostrar la notificación."})
 
 
 @app.route("/api/update/<path:package_id>", methods=["POST"])

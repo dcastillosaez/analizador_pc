@@ -1,5 +1,6 @@
 """Acciones rápidas de optimización del sistema."""
 from ._shell import run
+from .startup import STARTUP_KEYS
 import winreg
 
 _HP_GUID = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
@@ -21,7 +22,11 @@ def set_energy_plan_high() -> dict:
 
 
 def disable_startup_item(hive_str: str, key_path: str, name: str) -> dict:
-    hive = winreg.HKEY_CURRENT_USER if hive_str == "HKCU" else winreg.HKEY_LOCAL_MACHINE
+    hive = {"HKCU": winreg.HKEY_CURRENT_USER, "HKLM": winreg.HKEY_LOCAL_MACHINE}.get(hive_str)
+    # Solo las claves Run que lista `startup`: sin esto, la petición podría
+    # borrar cualquier valor del registro.
+    if (hive, key_path) not in STARTUP_KEYS or not name:
+        return {"ok": False, "msg": "La entrada indicada no es un programa de inicio."}
     try:
         key = winreg.OpenKey(hive, key_path, 0, winreg.KEY_SET_VALUE)
         winreg.DeleteValue(key, name)

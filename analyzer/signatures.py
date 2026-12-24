@@ -9,7 +9,7 @@ Todas las rutas se comprueban en una sola llamada a PowerShell: hacerlo de una
 en una serían decenas de arranques del shell.
 """
 
-from ._shell import run_ps_json
+from ._shell import ps_quote, run_ps_json
 
 # Editores cuyos binarios no hace falta mirar dos veces.
 TRUSTED_PUBLISHERS = (
@@ -27,7 +27,7 @@ _cache: dict[str, dict] = {}
 def _script(paths: list[str]) -> str:
     # Las rutas van en un array literal; PowerShell las recibe ya escapadas
     # porque _shell las envía codificadas y el shell no reinterpreta nada.
-    listado = ",".join("'" + p.replace("'", "''") + "'" for p in paths)
+    listado = ",".join(ps_quote(p) for p in paths)
     return (
         f"@({listado}) | ForEach-Object {{"
         "  $p = $_;"
