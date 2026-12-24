@@ -93,6 +93,24 @@ def run(argv: list[str], timeout: int = 30) -> ShellResult:
     )
 
 
+# PowerShell trata las comillas tipográficas igual que la recta: duplicar solo
+# la recta deja una vía para cerrar el literal y ejecutar lo que venga detrás.
+_PS_COMILLAS = "'\u2018\u2019\u201a\u201b"
+
+
+def ps_quote(valor: str) -> str:
+    """Literal de PowerShell entre comillas simples: no expande `$(...)`."""
+    texto = "".join(c * 2 if c in _PS_COMILLAS else c for c in str(valor))
+    return f"'{texto}'"
+
+
+def ps_argv(script: str) -> list[str]:
+    """Línea de comandos que ejecuta un script de PowerShell codificado."""
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    return ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+            "-EncodedCommand", encoded]
+
+
 def run_ps(script: str, timeout: int = 30) -> ShellResult:
     """Ejecuta un script de PowerShell vía -EncodedCommand.
 
@@ -101,12 +119,7 @@ def run_ps(script: str, timeout: int = 30) -> ShellResult:
     salida a UTF-8 para que los nombres con acentos no lleguen corruptos.
     """
     wrapped = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;" + script
-    encoded = base64.b64encode(wrapped.encode("utf-16-le")).decode("ascii")
-    return run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-         "-EncodedCommand", encoded],
-        timeout=timeout,
-    )
+    return run(ps_argv(wrapped), timeout=timeout)
 
 
 def run_ps_json(script: str, timeout: int = 30, default=None):

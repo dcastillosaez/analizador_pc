@@ -1,6 +1,16 @@
 """Reglas de firewall no estándar — PowerShell Get-NetFirewallRule."""
 import json
-from ._shell import run_ps
+from ._shell import ps_quote, run_ps
+
+
+# Mismo filtro para listar y para borrar: solo se puede eliminar lo que se muestra.
+_PS_REGLAS = (
+    "Get-NetFirewallRule -Enabled True | "
+    "Where-Object { $_.Group -notlike '@*' -and "
+    "                $_.Group -notlike 'Windows*' -and "
+    "                $_.Group -notlike 'Core*' -and "
+    "                $_.Group -notlike 'Microsoft*' }"
+)
 
 
 def _run_ps(cmd: str, timeout: int = 25):
@@ -11,11 +21,7 @@ def _run_ps(cmd: str, timeout: int = 25):
 def analyze_firewall_rules() -> dict:
     try:
         res = _run_ps(
-            "Get-NetFirewallRule -Enabled True | "
-            "Where-Object { $_.Group -notlike '@*' -and "
-            "                $_.Group -notlike 'Windows*' -and "
-            "                $_.Group -notlike 'Core*' -and "
-            "                $_.Group -notlike 'Microsoft*' } | "
+            _PS_REGLAS + " | "
             "Select-Object DisplayName, Action, Direction, Profile | "
             "ConvertTo-Json -Compress -Depth 2"
         )
@@ -88,11 +94,33 @@ def analyze_firewall_rules() -> dict:
     }
 
 
+def _script_borrado(name: str) -> str:
+    """Compara el nombre con -ceq en vez de pasarlo a -DisplayName.
+
+    Ese parámetro admite comodines: una regla llamada `*` las borraría todas.
+    """
+    return (
+        "$ErrorActionPreference = 'Stop';"
+        f"$nombre = {ps_quote(name)};"
+        f"$reglas = @({_PS_REGLAS} | "
+        "Where-Object { \"$($_.DisplayName)\".Trim() -ceq $nombre });"
+        "if ($reglas.Count -eq 0) { Write-Output 'NOT_FOUND'; exit 0 };"
+        "$reglas | Remove-NetFirewallRule;"
+        "Write-Output 'OK'"
+    )
+
+
 def delete_firewall_rule(name: str) -> dict:
-    if not name or len(name) > 300:
+    if not isinstance(name, str) or not name.strip() or len(name) > 300:
         return {"ok": False, "msg": "Nombre de regla no válido."}
     try:
-        r = run_ps(f"Remove-NetFirewallRule -DisplayName {json.dumps(name)}", timeout=15)
+        r = run_ps(_script_borrado(name.strip()), timeout=45)
+        if r.timed_out:
+            return {"ok": False, "msg": r.error}
+        if "NOT_FOUND" in r.stdout:
+            return {"ok": False, "msg": f"No hay ninguna regla no estándar llamada '{name}'."}
+        if r.needs_admin:
+            return {"ok": False, "msg": "Se necesitan permisos de administrador para eliminar reglas."}
         if r.returncode == 0:
             return {"ok": True, "msg": f"Regla '{name}' eliminada."}
         err = (r.stderr or r.stdout or "")[:150].strip()

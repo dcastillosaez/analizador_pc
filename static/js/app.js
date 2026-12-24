@@ -1,5 +1,12 @@
 'use strict';
 
+/* Toda llamada a la API pasa por aquí: el servidor rechaza las escrituras sin
+   el token de la sesión, que solo puede leer esta página. */
+const API_TOKEN = document.querySelector('meta[name="api-token"]')?.content || '';
+function apiFetch(url, opts = {}) {
+  return fetch(url, { ...opts, headers: { ...opts.headers, 'X-PCGuardian-Token': API_TOKEN } });
+}
+
 /* ── Tema claro / oscuro ─────────────────────────────────────────────────── */
 function toggleTheme() {
   const isLight = document.documentElement.getAttribute('data-theme') === 'light';
@@ -90,6 +97,7 @@ function navigateTo(id) {
       : id === 'diskmap'      ? 'Mapa de disco'
       : id === 'duplicates'   ? 'Archivos duplicados'
       : id === 'notifications'? 'Notificaciones'
+      : id === 'changes'      ? 'Registro de cambios'
       : (MODULE_META[id] ? MODULE_META[id].label : id);
   }
 
@@ -122,7 +130,7 @@ function navigateTo(id) {
 }
 
 const _SPECIAL_SECTIONS = ['history-section','perf-history-section',
-  'diskmap-section','duplicates-section','notifications-section'];
+  'diskmap-section','duplicates-section','notifications-section','changes-section'];
 
 // Vistas que no son una card: cada una vive en su propia sección del layout.
 const _SPECIAL_VIEWS = {
@@ -131,6 +139,7 @@ const _SPECIAL_VIEWS = {
   'diskmap':       () => showDiskmapSection(),
   'duplicates':    () => showDuplicatesSection(),
   'notifications': () => showNotificationsSection(),
+  'changes':       () => showChangesSection(),
 };
 
 function _hideHistorySection() {
@@ -476,7 +485,7 @@ async function _autoSaveHistory() {
   try {
     const scoreEl = document.querySelector('.score-number');
     const score   = scoreEl ? parseInt(scoreEl.textContent, 10) || 0 : 0;
-    await fetch('/api/history/save', {
+    await apiFetch('/api/history/save', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ score, results: scanResults }),
@@ -486,7 +495,7 @@ async function _autoSaveHistory() {
 
 /* ── Fetch ───────────────────────────────────────────────────────────────── */
 async function fetchModule(id) {
-  const res = await fetch(`/api/scan/${id}`);
+  const res = await apiFetch(`/api/scan/${id}`);
   // El servidor devuelve el error en el mismo esquema JSON: mostrar su mensaje
   // es mucho mas util que un 'HTTP 500' pelado.
   let data = null;
@@ -851,7 +860,7 @@ function renderDrivers(data) {
 
     const actionBtns = hasDevice ? `
       <button class="btn-drv btn-drv-update" id="drvupd-${idx}"
-              onclick="doDriverUpdate('${escHtml(item.device_id)}', ${idx})">
+              onclick="doDriverUpdate(${jsAttr(item.device_id)}, ${idx})">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12">
           <path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/>
           <path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/>
@@ -859,7 +868,7 @@ function renderDrivers(data) {
         Actualizar
       </button>
       <button class="btn-drv btn-drv-uninstall" id="drvunin-${idx}"
-              onclick="doDriverUninstall('${escHtml(item.device_id)}', '${escHtml(item.name)}', ${idx})">
+              onclick="doDriverUninstall(${jsAttr(item.device_id)}, ${jsAttr(item.name || '')}, ${idx})">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12">
           <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/>
           <path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/>
@@ -897,7 +906,7 @@ async function doDriverUpdate(deviceId, idx) {
   btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="12" height="12" class="spin-anim"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> Buscando…`;
 
   try {
-    const res = await fetch('/api/driver/update', {
+    const res = await apiFetch('/api/driver/update', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ device_id: deviceId }),
@@ -932,7 +941,7 @@ async function doDriverUninstall(deviceId, deviceName, idx) {
   btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="12" height="12" class="spin-anim"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> Desinstalando…`;
 
   try {
-    const res = await fetch('/api/driver/uninstall', {
+    const res = await apiFetch('/api/driver/uninstall', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ device_id: deviceId, restore_point: conPunto }),
@@ -993,7 +1002,7 @@ function renderUpdates(data, body, badge) {
         <span class="item-value warning">${escHtml(item.value)}</span>
       </div>
       <button class="btn-update" id="updbtn-${idx}"
-              onclick="doUpdate('${escHtml(item.package_id)}', ${idx})">
+              onclick="doUpdate(${jsAttr(item.package_id || '')}, ${idx})">
         Actualizar
       </button>
     </div>
@@ -1028,7 +1037,7 @@ async function doUpdate(packageId, idx) {
   if (errDiv) errDiv.style.display = 'none';
 
   try {
-    const res  = await fetch(`/api/update/${encodeURIComponent(packageId)}`, { method: 'POST' });
+    const res  = await apiFetch(`/api/update/${encodeURIComponent(packageId)}`, { method: 'POST' });
     const data = await res.json();
 
     if (data.success) {
@@ -1111,7 +1120,7 @@ async function runSpeedtest() {
   }
 
   try {
-    const res  = await fetch('/api/connectivity/speedtest');
+    const res  = await apiFetch('/api/connectivity/speedtest');
     const data = await res.json();
 
     if (!data.success) {
@@ -1201,10 +1210,11 @@ async function doCleanTemp(btn) {
   btn.disabled = true;
   btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="13" height="13" class="spin-anim"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> Limpiando…`;
   try {
-    const res  = await fetch('/api/privacy/clean-temp', { method: 'POST' });
+    const res  = await apiFetch('/api/privacy/clean-temp', { method: 'POST' });
     const data = await res.json();
-    btn.closest('.item').querySelector('.item-msg').textContent = data.message || 'Limpieza completada.';
-    btn.closest('.item').querySelector('.item-value').textContent = '0 MB';
+    if (!data.success) throw new Error(data.message);
+    btn.closest('.item').querySelector('.item-msg').textContent = data.message;
+    btn.closest('.item').querySelector('.item-value').textContent = `−${data.deleted_size}`;
     btn.remove();
   } catch(e) {
     btn.disabled = false;
@@ -1333,7 +1343,7 @@ function perfTileInnerHTML(id, label, color) {
 
 async function fetchPerf() {
   try {
-    const res  = await fetch('/api/perf/snapshot');
+    const res  = await apiFetch('/api/perf/snapshot');
     const data = await res.json();
     updateTile('cpu',  data.cpu.percent,  `${data.cpu.percent}%`,  '', '#4f8ef7');
     updateTile('ram',  data.ram.percent,  `${data.ram.percent}%`,
@@ -1586,18 +1596,20 @@ function renderCerts(data) {
 
 async function doDeleteCert(storePath, thumbprint, idx) {
   if (!confirm('¿Eliminar este certificado caducado?\n\nEsta acción es irreversible y requiere permisos de administrador.')) return;
+  const conPunto = pedirPuntoDeRestauracion('eliminar el certificado');
   const btn = document.getElementById(`certdel-${idx}`);
   if (btn) { btn.disabled = true; btn.textContent = 'Eliminando…'; }
   try {
-    const res  = await fetch('/api/cert/delete', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({store_path: storePath, thumbprint}) });
+    const res  = await apiFetch('/api/cert/delete', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({store_path: storePath, thumbprint, restore_point: conPunto}) });
     const data = await res.json();
+    if (data.success && data.restore) alert(data.message + avisoRestauracion(data));
     if (data.success) {
       const row = document.getElementById(`cert-row-${idx}`);
       if (row) row.style.opacity = '0.35';
       if (btn) { btn.textContent = '✓ Eliminado'; btn.style.color = 'var(--success)'; }
     } else {
       if (btn) { btn.disabled = false; btn.textContent = '✗ Error'; btn.title = data.message; }
-      alert('No se pudo eliminar:\n\n' + data.message);
+      alert('No se pudo eliminar:\n\n' + data.message + avisoRestauracion(data));
     }
   } catch(e) {
     if (btn) { btn.disabled = false; btn.textContent = '✗ Error'; }
@@ -1896,11 +1908,10 @@ function renderWupdates(data) {
       ? `<div class="wupdate-desc">${escHtml(item.detail)}</div>`
       : '';
 
-    const updateId = escHtml(item.update_id || '');
     const hasId = !!item.update_id;
     const btnHtml = hasId
       ? `<button class="btn-wupdate" id="wupdbtn-${idx}"
-              onclick="doWindowsUpdate('${updateId}', ${idx})">
+              onclick="doWindowsUpdate(${jsAttr(item.update_id)}, ${idx})">
            Aplicar actualización
          </button>`
       : `<button class="btn-wupdate" disabled title="Sin ID de actualización disponible">
@@ -1934,13 +1945,20 @@ async function doWindowsUpdate(updateId, idx) {
 
   if (!confirm('¿Instalar esta actualización de Windows ahora?\n\nEl proceso puede tardar varios minutos. Es posible que se requiera reiniciar el equipo al finalizar.')) return;
 
+  const conPunto = pedirPuntoDeRestauracion('instalar la actualización');
+
   btn.disabled = true;
   btn.className = 'btn-wupdate updating';
   btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="13" height="13" class="spin-anim"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> Instalando…`;
 
   try {
-    const res = await fetch(`/api/wupdate/apply/${encodeURIComponent(updateId)}`, { method: 'POST' });
+    const res = await apiFetch(`/api/wupdate/apply/${encodeURIComponent(updateId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ restore_point: conPunto }),
+    });
     const data = await res.json();
+    if (data.success && data.restore) alert(data.message + avisoRestauracion(data));
 
     if (data.success) {
       btn.className = 'btn-wupdate done';
@@ -1961,7 +1979,7 @@ async function doWindowsUpdate(updateId, idx) {
       btn.textContent = '✗ Error';
       btn.disabled = false;
       btn.title = data.message || 'Error desconocido';
-      alert('No se pudo instalar la actualización:\n\n' + (data.message || 'Error desconocido'));
+      alert('No se pudo instalar la actualización:\n\n' + (data.message || 'Error desconocido') + avisoRestauracion(data));
     }
   } catch (e) {
     btn.className = 'btn-wupdate error';
@@ -2134,7 +2152,7 @@ function renderProcesses(data) {
 async function killProcess(pid, name) {
   if (!confirm(`¿Terminar el proceso "${name}" (PID ${pid})?\nEsto cerrará la aplicación de forma forzada.`)) return;
   try {
-    const res  = await fetch(`/api/processes/${pid}/kill`, { method: 'POST' });
+    const res  = await apiFetch(`/api/processes/${pid}/kill`, { method: 'POST' });
     const data = await res.json();
     alert(data.msg || (data.ok ? 'Proceso terminado.' : 'No se pudo terminar el proceso.'));
     if (data.ok) scanProcesses();
@@ -2153,7 +2171,7 @@ async function showHistoryView() {
   if (body) body.innerHTML = `<div class="empty-state" style="padding:40px 0"><span class="empty-emoji spin-anim" style="display:inline-block">⏳</span><p>Cargando…</p></div>`;
 
   try {
-    const res   = await fetch('/api/history');
+    const res   = await apiFetch('/api/history');
     const scans = await res.json();
     if (body) body.innerHTML = renderHistoryView(scans);
   } catch (e) {
@@ -2205,7 +2223,7 @@ function renderHistoryView(scans) {
 async function deleteHistoryScan(id, btn) {
   if (btn) { btn.disabled = true; btn.textContent = '…'; }
   try {
-    await fetch(`/api/history/${id}`, { method: 'DELETE' });
+    await apiFetch(`/api/history/${id}`, { method: 'DELETE' });
     showHistoryView();
   } catch (e) {
     if (btn) { btn.disabled = false; btn.textContent = 'Borrar'; }
@@ -2360,15 +2378,16 @@ function filterSoftware(q) {
 
 async function uninstallSoftware(name, btn) {
   if (!confirm(`¿Desinstalar "${name}"?\nEsto ejecutará winget uninstall de forma silenciosa.`)) return;
+  const conPunto = pedirPuntoDeRestauracion('desinstalar el programa');
   if (btn) { btn.disabled = true; btn.textContent = 'Desinstalando…'; }
   try {
-    const res  = await fetch('/api/software/uninstall', {
+    const res  = await apiFetch('/api/software/uninstall', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, restore_point: conPunto }),
     });
     const data = await res.json();
-    alert(data.msg || (data.ok ? 'Desinstalado.' : 'No se pudo desinstalar.'));
+    alert((data.msg || (data.ok ? 'Desinstalado.' : 'No se pudo desinstalar.')) + avisoRestauracion(data));
     if (data.ok) scanSoftware();
     else if (btn) { btn.disabled = false; btn.textContent = 'Desinstalar'; }
   } catch (e) {
@@ -2387,10 +2406,13 @@ function renderStartup(data) {
   const rows = data.items.map(item => {
     const icon   = statusIcon(item.status);
     const detail = item.detail ? `<span class="item-detail">${escHtml(item.detail)}</span>` : '';
-    const canDisable = item.fix_name && item.value !== 'Sistema';
-    const disableBtn = canDisable
-      ? `<button class="btn-quickfix" onclick="doDisableStartup(${jsAttr(item.fix_hive)},${jsAttr(item.fix_key)},${jsAttr(item.fix_name)},this)">✕ Deshabilitar</button>`
-      : '';
+    const args = `${jsAttr(item.fix_hive)},${jsAttr(item.fix_key)},${jsAttr(item.fix_name)}`;
+    let disableBtn = '';
+    if (item.fix_name && item.enabled === false) {
+      disableBtn = `<button class="btn-quickfix" onclick="doEnableStartup(${args},this)">↺ Reactivar</button>`;
+    } else if (item.fix_name && item.value !== 'Sistema') {
+      disableBtn = `<button class="btn-quickfix" onclick="doDisableStartup(${args},this)">✕ Deshabilitar</button>`;
+    }
     return `
       <div class="item ${escHtml(item.status)}">
         <div class="item-icon ${escHtml(item.status)}">${icon}</div>
@@ -2412,7 +2434,7 @@ async function doFixEnergyHigh(btn) {
   if (!confirm('¿Cambiar el plan de energía a Alto Rendimiento?')) return;
   if (btn) { btn.disabled = true; btn.textContent = 'Aplicando…'; }
   try {
-    const res  = await fetch('/api/quickfix/energy-high', { method: 'POST' });
+    const res  = await apiFetch('/api/quickfix/energy-high', { method: 'POST' });
     const data = await res.json();
     alert(data.msg);
     if (data.ok) _triggerModuleScan('energy');
@@ -2427,7 +2449,7 @@ async function doFixTelemetry(btn) {
   if (!confirm('¿Desactivar la telemetría de Windows?\nSe requiere reinicio para que el cambio tenga efecto.')) return;
   if (btn) { btn.disabled = true; btn.textContent = 'Aplicando…'; }
   try {
-    const res  = await fetch('/api/quickfix/telemetry-off', { method: 'POST' });
+    const res  = await apiFetch('/api/quickfix/telemetry-off', { method: 'POST' });
     const data = await res.json();
     alert(data.msg);
     if (data.ok) _triggerModuleScan('privacy');
@@ -2481,7 +2503,7 @@ async function doSetDns(iface, dns1, dns2, btn) {
   if (!confirm(`¿Cambiar el DNS de "${iface}" a ${dns1}?`)) return;
   if (btn) { btn.disabled = true; btn.textContent = 'Aplicando…'; }
   try {
-    const res  = await fetch('/api/dns/set', {
+    const res  = await apiFetch('/api/dns/set', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ interface: iface, dns1, dns2 }),
@@ -2545,7 +2567,7 @@ async function deleteFirewallRule(name, btn) {
   if (!confirm(`¿Eliminar la regla de firewall "${name}"?`)) return;
   if (btn) { btn.disabled = true; btn.textContent = 'Eliminando…'; }
   try {
-    const res  = await fetch('/api/firewall-rules/delete', {
+    const res  = await apiFetch('/api/firewall-rules/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name }),
@@ -2568,7 +2590,7 @@ async function showPerfHistoryView() {
   sec.classList.remove('hidden');
   if (body) body.innerHTML = `<div class="empty-state" style="padding:40px 0"><span class="empty-emoji spin-anim" style="display:inline-block">⏳</span><p>Cargando…</p></div>`;
   try {
-    const res  = await fetch('/api/perf/history');
+    const res  = await apiFetch('/api/perf/history');
     const data = await res.json();
     if (body) body.innerHTML = renderPerfHistoryView(data);
   } catch (e) {
@@ -2637,10 +2659,10 @@ function renderPerfHistoryView(snaps) {
 }
 
 async function doDisableStartup(hive, key, name, btn) {
-  if (!confirm(`¿Deshabilitar "${name}" del arranque automático?\nPuedes volver a habilitarlo desde el Administrador de tareas.`)) return;
+  if (!confirm(`¿Deshabilitar "${name}" del arranque automático?\nNo se borra: puedes reactivarlo cuando quieras.`)) return;
   if (btn) { btn.disabled = true; btn.textContent = 'Deshabilitando…'; }
   try {
-    const res  = await fetch('/api/quickfix/disable-startup', {
+    const res  = await apiFetch('/api/quickfix/disable-startup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ hive, key, name }),
@@ -2653,6 +2675,66 @@ async function doDisableStartup(hive, key, name, btn) {
     alert('Error: ' + e.message);
     if (btn) { btn.disabled = false; btn.textContent = '✕ Deshabilitar'; }
   }
+}
+
+async function doEnableStartup(hive, key, name, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Reactivando…'; }
+  try {
+    const res  = await apiFetch('/api/quickfix/enable-startup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hive, key, name }),
+    });
+    const data = await res.json();
+    alert(data.msg);
+    if (data.ok) _triggerModuleScan('startup');
+    else if (btn) { btn.disabled = false; btn.textContent = '↺ Reactivar'; }
+  } catch (e) {
+    alert('Error: ' + e.message);
+    if (btn) { btn.disabled = false; btn.textContent = '↺ Reactivar'; }
+  }
+}
+
+/* ── Registro de cambios ─────────────────────────────────────────────────── */
+async function showChangesSection() {
+  const body = _id('changes-body');
+  _id('changes-section')?.classList.remove('hidden');
+  try {
+    const changes = await (await apiFetch('/api/changes')).json();
+    body.innerHTML = renderChanges(changes);
+  } catch (e) {
+    body.innerHTML = `<div class="history-empty">Error: ${escHtml(e.message)}</div>`;
+  }
+}
+
+function renderChanges(changes) {
+  if (!changes.length) {
+    return '<div class="history-empty">Todavía no has hecho ningún cambio desde PC Guardian.</div>';
+  }
+  const rows = changes.map(c => `
+    <tr>
+      <td>${escHtml(c.ts.replace('T', ' '))}</td>
+      <td>${escHtml(c.description)}</td>
+      <td>${c.can_undo
+        ? `<button class="btn-quickfix" onclick="undoChange(${Number(c.id)}, this)">↺ Deshacer</button>`
+        : c.undone ? 'Deshecho' : '—'}</td>
+    </tr>`).join('');
+  return `<table class="hist-table">
+    <thead><tr><th>Fecha</th><th>Cambio</th><th></th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+}
+
+async function undoChange(id, btn) {
+  if (!confirm('¿Deshacer este cambio?')) return;
+  btn.disabled = true;
+  try {
+    const data = await (await apiFetch(`/api/changes/${id}/undo`, { method: 'POST' })).json();
+    alert(data.msg);
+  } catch (e) {
+    alert('Error: ' + e.message);
+  }
+  showChangesSection();
 }
 
 /* ── Benchmark rápido ────────────────────────────────────────────────────── */
@@ -2677,7 +2759,7 @@ async function runBenchmark() {
     </div>`;
 
   try {
-    const res  = await fetch('/api/benchmark/run', { method: 'POST' });
+    const res  = await apiFetch('/api/benchmark/run', { method: 'POST' });
     const data = await res.json();
     body.innerHTML = renderBenchmark(data);
     const btnB = document.getElementById('btn-benchmark');
@@ -2715,7 +2797,7 @@ async function scanDiskmap(path) {
   if (body) body.innerHTML = `<div class="empty-state" style="padding:40px 0"><span class="empty-emoji spin-anim" style="display:inline-block">💾</span><p>Calculando tamaños de carpetas…</p></div>`;
 
   try {
-    const res  = await fetch('/api/diskmap/scan', {
+    const res  = await apiFetch('/api/diskmap/scan', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({ path: scanPath }),
     });
@@ -2743,7 +2825,7 @@ function renderDiskmapView(data) {
   const bc   = _id('diskmap-breadcrumb');
 
   // Breadcrumb
-  let bcHtml = `<span class="diskmap-bc-item" onclick="scanDiskmap('${escHtml(data.parent)}')">↑ Subir</span>`;
+  let bcHtml = `<span class="diskmap-bc-item" onclick="scanDiskmap(${jsAttr(data.parent || '')})">↑ Subir</span>`;
   _diskmapStack.forEach((item, i) => {
     bcHtml += ` / <span class="diskmap-bc-item" onclick="_goBackTo(${i})">${escHtml(item.name)}</span>`;
   });
@@ -2855,7 +2937,7 @@ async function scanDuplicates() {
   if (body) body.innerHTML = `<div class="empty-state" style="padding:40px 0"><span class="empty-emoji spin-anim" style="display:inline-block">🔍</span><p>Calculando hashes MD5… puede tardar varios segundos.</p></div>`;
 
   try {
-    const res  = await fetch('/api/duplicates/scan', {
+    const res  = await apiFetch('/api/duplicates/scan', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({ path }),
     });
@@ -2910,7 +2992,7 @@ function renderDuplicates(data) {
           </svg>
           <span class="dup-group-title">${g.count} copias · ${escHtml(g.size_label)} c/u</span>
           <span class="dup-group-waste" style="color:#ff4757">−${escHtml(g.wasted_label)}</span>
-          <button class="btn-kill" onclick="event.stopPropagation();deleteDuplicates(${delJson},'dup-group-${gi}')">
+          <button class="btn-kill" onclick="event.stopPropagation();deleteDuplicates(${delJson},${jsAttr(g.files[0].path)},'dup-group-${gi}')">
             Eliminar duplicados
           </button>
         </div>
@@ -2921,12 +3003,12 @@ function renderDuplicates(data) {
   return summary + `<div class="dup-groups">${groups}</div>`;
 }
 
-async function deleteDuplicates(paths, groupId) {
-  if (!confirm(`¿Eliminar ${paths.length} archivo(s) duplicado(s)?\nSe conservará el más reciente.`)) return;
+async function deleteDuplicates(paths, keep, groupId) {
+  if (!confirm(`¿Enviar ${paths.length} archivo(s) duplicado(s) a la Papelera?\nSe conservará el más reciente.`)) return;
   try {
-    const res  = await fetch('/api/duplicates/delete', {
+    const res  = await apiFetch('/api/duplicates/delete', {
       method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ paths }),
+      body: JSON.stringify({ paths, keep }),
     });
     const data = await res.json();
     alert(data.msg);
@@ -2949,7 +3031,7 @@ async function showNotificationsSection() {
   if (body) body.innerHTML = `<div class="empty-state" style="padding:30px 0"><span class="empty-emoji spin-anim" style="display:inline-block">⏳</span></div>`;
 
   try {
-    const res  = await fetch('/api/notifications/status');
+    const res  = await apiFetch('/api/notifications/status');
     const data = await res.json();
     if (body) body.innerHTML = renderNotifications(data.enabled);
   } catch (e) {
@@ -3003,7 +3085,7 @@ async function toggleNotifications(currentEnabled) {
   if (btn) { btn.disabled = true; btn.textContent = '…'; }
   const endpoint = currentEnabled ? '/api/notifications/disable' : '/api/notifications/enable';
   try {
-    const res  = await fetch(endpoint, { method: 'POST' });
+    const res  = await apiFetch(endpoint, { method: 'POST' });
     const data = await res.json();
     alert(data.msg);
     if (data.ok) showNotificationsSection();
@@ -3016,7 +3098,7 @@ async function toggleNotifications(currentEnabled) {
 
 async function testNotification() {
   try {
-    const res  = await fetch('/api/notifications/test', { method: 'POST' });
+    const res  = await apiFetch('/api/notifications/test', { method: 'POST' });
     const data = await res.json();
     if (!data.ok) alert(data.msg);
   } catch (e) {
@@ -3135,7 +3217,7 @@ let isAdmin = null;
 
 async function checkAdmin() {
   try {
-    isAdmin = !!(await (await fetch('/api/status/admin')).json()).admin;
+    isAdmin = !!(await (await apiFetch('/api/status/admin')).json()).admin;
   } catch (e) {
     isAdmin = true;   // ante la duda no molestamos con el aviso
   }
@@ -3155,7 +3237,7 @@ function dismissAdminBanner() {
 async function elevateApp() {
   if (!confirm('Se cerrará PC Guardian y se volverá a abrir pidiendo permisos de administrador.\n\n¿Continuar?')) return;
   try {
-    const data = await (await fetch('/api/admin/elevate', { method: 'POST' })).json();
+    const data = await (await apiFetch('/api/admin/elevate', { method: 'POST' })).json();
     if (data.ok) {
       document.body.innerHTML =
         '<div style="display:flex;height:100vh;align-items:center;justify-content:center;' +
@@ -3224,7 +3306,7 @@ function renderDefaults(data) {
 async function openDefaultApps(app, btn) {
   if (btn) { btn.disabled = true; btn.textContent = 'Abriendo…'; }
   try {
-    const res  = await fetch('/api/defaults/open-settings', {
+    const res  = await apiFetch('/api/defaults/open-settings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ app }),

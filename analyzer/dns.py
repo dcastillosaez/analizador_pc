@@ -3,7 +3,7 @@ import json
 import re
 import winreg
 
-from ._shell import run, run_ps_json
+from ._shell import ps_quote, run, run_ps, run_ps_json
 
 _KNOWN = {
     "8.8.8.8":           "Google DNS",
@@ -145,3 +145,33 @@ def set_dns(interface: str, dns1: str, dns2: str = "") -> dict:
 
     label = _KNOWN.get(dns1, dns1)
     return {"ok": True, "msg": f"DNS de '{interface}' cambiado a {label} ({dns1})."}
+
+
+def current_static_servers(interface: str) -> list | None:
+    """DNS fijados a mano en la interfaz; [] si usa DHCP; None si no se sabe.
+
+    Se lee del registro porque la salida de netsh cambia con el idioma.
+    """
+    res = run_ps(
+        "$ErrorActionPreference = 'Stop';"
+        f"$g = (Get-NetAdapter | Where-Object {{ $_.Name -ceq {ps_quote(interface)} }}).InterfaceGuid;"
+        "if ($g) { 'DNS=' + (Get-ItemProperty "
+        "\"HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\$g\").NameServer }",
+        timeout=20,
+    )
+    salida = res.stdout.strip()
+    if not res.ok or not salida.startswith("DNS="):
+        return None
+    return [s for s in re.split(r"[,\s]+", salida[4:]) if s]
+
+
+def restore_dns(interface: str, servers: list) -> dict:
+    """Devuelve la interfaz a DHCP o a los servidores que tenía."""
+    if servers:
+        return set_dns(interface, servers[0], servers[1] if len(servers) > 1 else "")
+    r = run(["netsh", "interface", "ip", "set", "dns", f"name={interface}", "dhcp"], timeout=10)
+    if r.ok:
+        return {"ok": True, "msg": f"DNS de '{interface}' devuelto a automático."}
+    if r.needs_admin:
+        return {"ok": False, "msg": "Cambiar el DNS necesita permisos de administrador."}
+    return {"ok": False, "msg": f"netsh falló: {(r.error or r.combined)[:120]}"}

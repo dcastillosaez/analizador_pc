@@ -1,7 +1,10 @@
 """Archivos duplicados — búsqueda por hash MD5 con eliminación selectiva."""
+import filecmp
 import hashlib
 import os
 from collections import defaultdict
+
+from ._recycle import enviar_a_papelera
 
 _MIN_SIZE  = 1024          # ignorar archivos < 1 KB
 _MAX_FILES = 8000
@@ -99,22 +102,52 @@ def find_duplicates(path: str) -> dict:
     }
 
 
-def delete_files(paths: list) -> dict:
+def _motivo_para_no_borrar(p: str, keep: str) -> str | None:
+    """None si `p` es una copia exacta de `keep` y distinta de él."""
+    if not os.path.isfile(p):
+        return "ya no existe"
+    if os.path.samefile(p, keep):
+        return "es el mismo archivo que se conserva"
+    if not filecmp.cmp(p, keep, shallow=False):
+        return "su contenido ya no coincide con el que se conserva"
+    return None
+
+
+def delete_files(paths: list, keep: str) -> dict:
+    """Borra `paths` solo si cada uno es copia exacta de `keep`.
+
+    La comprobación se hace aquí y no en la UI: así ninguna petición puede
+    borrar un archivo cualquiera, ni dejar un grupo sin su última copia.
+    """
+    if not isinstance(keep, str) or not os.path.isfile(keep):
+        return {"ok": False, "deleted": 0, "freed": 0, "freed_label": "0 KB", "errors": [],
+                "msg": "No se encuentra el archivo que debía conservarse. No se ha borrado nada."}
+
     deleted, errors, freed = [], [], 0
     for p in paths:
-        p = os.path.abspath(p)
         try:
-            freed += os.path.getsize(p)
-            os.unlink(p)
+            p = os.path.abspath(p)
+            motivo = _motivo_para_no_borrar(p, keep)
+            if motivo:
+                errors.append(f"{os.path.basename(p)}: {motivo}")
+                continue
+            size = os.path.getsize(p)
+            enviar_a_papelera(p)
+            freed += size
             deleted.append(p)
         except Exception as e:
-            errors.append(f"{os.path.basename(p)}: {e}")
+            errors.append(f"{p}: {e}")
+
+    msg = (f"{len(deleted)} archivo(s) enviado(s) a la Papelera ({_fmt(freed)}). "
+           "El espacio se libera al vaciarla."
+           if deleted else "No se envió ningún archivo a la Papelera.")
+    if errors:
+        msg += "\n\nOmitidos:\n" + "\n".join(errors[:10])
     return {
         "ok":      not errors,
         "deleted": len(deleted),
         "freed":   freed,
         "freed_label": _fmt(freed) if freed else "0 KB",
         "errors":  errors,
-        "msg":     f"{len(deleted)} archivo(s) eliminado(s), {_fmt(freed)} liberados."
-                   if deleted else "No se eliminó ningún archivo.",
+        "msg":     msg,
     }

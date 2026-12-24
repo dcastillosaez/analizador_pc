@@ -175,8 +175,9 @@ def analyze_drivers() -> dict:
 def _sanitize_device_id(device_id: str) -> str | None:
     """Valida que el DeviceID tenga el formato esperado de Windows PnP."""
     import re
-    # Acepta letras, dígitos, \, /, &, -, _, punto, llaves y @
-    if re.match(r'^[\w\\\-&{}@#./ ]+$', device_id) and len(device_id) < 300:
+    # Caracteres vistos en ID reales. El primero no puede ser `/`: pnputil lo
+    # tomaría por una opción.
+    if re.match(r'^[\w{][\w\\\-&{}@#./ ()?*:,+]*$', device_id) and len(device_id) < 300:
         return device_id
     return None
 

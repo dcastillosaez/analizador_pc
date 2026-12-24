@@ -14,6 +14,8 @@ Herramienta de diagnóstico local para Windows 10/11. Flask en backend, SPA vani
 ```
 app.py                      Rutas Flask + thread perf recorder (cada 5 min)
 analyzer/
+  _recycle.py               Envío de archivos a la Papelera (SHFileOperationW)
+  changelog.py              Registro de cambios en SQLite (changes.db) y deshacer
   _shell.py                 Capa única de subprocess: CREATE_NO_WINDOW, decodificación
                             utf-8/oem/cp1252/latin-1, PowerShell vía -EncodedCommand,
                             timeouts sin excepciones, is_admin/relaunch_as_admin
@@ -66,6 +68,8 @@ analyzer/
   duplicates.py             Archivos duplicados por hash
   notifications.py          Escaneo silencioso al arrancar + toast
 tests/test_parsers.py       Tests de parsers y heurísticas contra salidas fijadas
+tests/test_reversibles.py   Tests de Papelera, inicio reversible, registro y deshacer
+tests/test_seguridad.py     Tests de la protección de la API y de las operaciones de escritura
 templates/index.html        SPA: sidebar + topbar + content-area + secciones history/perf-history
 static/css/style.css        Dark theme + light theme; sin frameworks CSS externos
 static/js/app.js            Vanilla JS — navegación, scan global/individual, renders por módulo
@@ -119,7 +123,10 @@ por_implementar.md          Backlog con estado actualizado (✓ = implementado)
 | POST | `/api/firewall-rules/delete` | Elimina regla de firewall (**escritura**) |
 | POST | `/api/defaults/open-settings` | Abre Configuración de apps predeterminadas |
 | POST | `/api/quickfix/energy-high` | Activa plan Alto Rendimiento (**escritura**) |
-| POST | `/api/quickfix/disable-startup` | Elimina entrada del registro Run (**escritura**) |
+| POST | `/api/quickfix/disable-startup` | Desactiva un programa de inicio sin borrarlo (**escritura**) |
+| POST | `/api/quickfix/enable-startup` | Lo reactiva (**escritura**) |
+| GET | `/api/changes` | Registro de cambios hechos por la app |
+| POST | `/api/changes/<id>/undo` | Deshace un cambio (**escritura**) |
 | POST | `/api/quickfix/telemetry-off` | Desactiva telemetría Windows (**escritura**) |
 | GET | `/api/scan/hardening` | BitLocker, Secure Boot, TPM, Defender, UAC, SmartScreen |
 | GET | `/api/status/admin` | Si la app corre elevada |
@@ -130,14 +137,15 @@ por_implementar.md          Backlog con estado actualizado (✓ = implementado)
 | GET | `/api/benchmark/history` | Resultados anteriores del benchmark |
 | POST | `/api/diskmap/scan` | Tamaño de carpetas para el treemap |
 | POST | `/api/duplicates/scan` | Busca archivos duplicados |
-| POST | `/api/duplicates/delete` | Borra los duplicados elegidos (**escritura**) |
+| POST | `/api/duplicates/delete` | Envía a la Papelera los duplicados elegidos (**escritura**) |
 | GET | `/api/notifications/status` | Estado del escaneo silencioso al arrancar |
 | POST | `/api/notifications/enable` | Activa el escaneo silencioso (**escritura**) |
 | POST | `/api/notifications/disable` | Desactiva el escaneo silencioso (**escritura**) |
 | POST | `/api/notifications/test` | Lanza una notificación de prueba |
 
-`/api/driver/uninstall` acepta `restore_point: true` en el cuerpo para crear un
-punto de restauración antes, y devuelve en `restore` qué pasó con él.
+`/api/driver/uninstall`, `/api/cert/delete`, `/api/software/uninstall` y
+`/api/wupdate/apply/<id>` aceptan `restore_point: true` en el cuerpo para crear un
+punto de restauración antes, y devuelven en `restore` qué pasó con él.
 
 ## Esquema JSON estándar de respuesta
 
@@ -175,7 +183,7 @@ Todos los módulos de escaneo devuelven:
 
 ## Normas al editar
 
-- Los módulos de `analyzer/` son **stateless**: no guardan estado entre llamadas. Excepción: `history.py`, `perf_history.py` y `benchmark.py` escriben a SQLite.
+- Los módulos de `analyzer/` son **stateless**: no guardan estado entre llamadas. Excepción: `history.py`, `perf_history.py`, `benchmark.py` y `changelog.py` escriben a SQLite.
 - El monitor de rendimiento (`perf`) **no** forma parte del escaneo general — es on-demand.
 - `boot` sí entra en el escaneo general: tarda menos de un segundo y su valor está
   justo ahí, al lado de `startup` (uno dice qué arranca, el otro cuánto cuesta).
@@ -231,7 +239,25 @@ Todos los módulos de escaneo devuelven:
   clave `UserChoice` con un hash sobre SID + extensión + ProgId cuyo algoritmo no está
   documentado; si se escribe el ProgId a mano, el sistema detecta la manipulación y
   revierte la asociación. Por eso `defaults.py` solo lee y abre `ms-settings:defaultapps`.
-- Las bases de datos (`history.db`, `perf_history.db`, `benchmark.db`) viven en
+- **Toda llamada a la API desde `app.js` usa `apiFetch`, nunca `fetch`.** El servidor
+  rechaza con un 403 las escrituras sin el token de sesión (`X-PCGuardian-Token`), con
+  un `Origin` ajeno o con un `Host` que no sea local: escuchar en 127.0.0.1 no impide
+  que otra web abierta en el navegador lance peticiones a este puerto.
+- **En un script de PowerShell, los datos se insertan solo con `_shell.ps_quote`.**
+  `-EncodedCommand` protege del shell, no del propio PowerShell: entre comillas dobles se
+  ejecuta `$(...)`, y las comillas tipográficas cierran un literal igual que la recta.
+- **En un `onclick`, los datos se insertan con `jsAttr`, sin comillas alrededor.**
+  `escHtml` no escapa la barra invertida y `PCI\VEN` llegaba como `PCIVEN`.
+- **La limpieza de temporales conserva lo modificado en las últimas 24 h y la carpeta
+  `_MEIPASS`**: el EXE de un solo archivo se ejecuta desde dentro de `%TEMP%`.
+- **Desactivar un programa de inicio no borra la entrada `Run`**: se anota en
+  `Explorer\StartupApproved`, como el Administrador de tareas (primer byte impar =
+  desactivado; las claves WOW6432Node van en `Run32`).
+- **Los duplicados van a la Papelera, nunca con `os.unlink`.** En unidades de red o
+  extraíbles no hay Papelera, así que `_recycle` se niega a borrar.
+- **Toda operación de escritura se anota con `_anotar` en `app.py`.** Los datos para
+  deshacer se guardan en el servidor; el cliente solo envía el identificador.
+- Las bases de datos (`history.db`, `perf_history.db`, `benchmark.db`, `changes.db`) viven en
   `%LOCALAPPDATA%\PCGuardian` a través de `_storage.db_path()`, nunca junto al código:
   bajo `Program Files` la carpeta es de solo lectura, y compilada con PyInstaller
   `__file__` apunta a una temporal que Windows borra al cerrar, así que el historial

@@ -4,6 +4,8 @@ import subprocess
 import sys
 import winreg
 
+from ._shell import ps_argv, ps_quote
+
 _APP_NAME = "PCGuardian"
 _RUN_KEY  = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
 
@@ -52,24 +54,43 @@ def startup_status() -> bool:
         return False
 
 
-def send_toast(title: str, message: str):
-    """Toast via PowerShell + NotifyIcon (sin dependencias externas)."""
-    ps = (
-        "Add-Type -AssemblyName System.Windows.Forms;"
+def _toast_script(title: str, message: str) -> str:
+    return (
+        "$ErrorActionPreference = 'Stop';"
+        "Add-Type -AssemblyName System.Windows.Forms, System.Drawing;"
         "$n = New-Object System.Windows.Forms.NotifyIcon;"
         "$n.Icon = [System.Drawing.SystemIcons]::Shield;"
-        f'$n.BalloonTipTitle = "{title.replace(chr(34), "")}";"'
-        f'$n.BalloonTipText  = "{message.replace(chr(34), "")}";"'
+        f"$n.BalloonTipTitle = {ps_quote(title)};"
+        f"$n.BalloonTipText = {ps_quote(message)};"
         "$n.Visible = $true;"
         "$n.ShowBalloonTip(8000);"
         "Start-Sleep -Seconds 9;"
         "$n.Dispose()"
     )
+
+
+def send_toast(title: str, message: str, verify: bool = False) -> bool:
+    """Toast via PowerShell + NotifyIcon (sin dependencias externas).
+
+    Con `verify` espera unos segundos: el script correcto sigue vivo mientras
+    se ve el aviso, así que si termina antes es que ha fallado.
+    """
     flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
-    subprocess.Popen(
-        ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
-        creationflags=flags,
-    )
+    try:
+        proc = subprocess.Popen(
+            ps_argv(_toast_script(title, message)),
+            creationflags=flags,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return False
+    if not verify:
+        return True
+    try:
+        return proc.wait(timeout=5) == 0
+    except subprocess.TimeoutExpired:
+        return True
 
 
 def run_silent_scan() -> dict:

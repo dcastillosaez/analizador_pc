@@ -9,7 +9,7 @@ Es best-effort a propósito: si la protección del sistema está apagada o falta
 elevación, la operación sigue adelante y se avisa, en vez de bloquearla.
 """
 
-from ._shell import run_ps, run_ps_json
+from ._shell import ps_quote, run_ps, run_ps_json
 
 # Windows limita la creación a un punto cada 24 h salvo que se ajuste esta
 # clave. Se baja a 0 solo durante la llamada y se restaura después: dejarla a 0
@@ -23,7 +23,7 @@ try {
 } catch { }
 
 try {
-  Checkpoint-Computer -Description '%DESC%' -RestorePointType 'MODIFY_SETTINGS' -EA Stop
+  Checkpoint-Computer -Description %DESC% -RestorePointType 'MODIFY_SETTINGS' -EA Stop
   Write-Output 'OK'
 } catch {
   Write-Output ('ERR=' + $_.Exception.Message)
@@ -62,13 +62,13 @@ $out | ConvertTo-Json -Compress -Depth 2
 
 
 def _clean(text: str) -> str:
-    """La descripción va dentro de comillas simples de PowerShell."""
+    """Deja la descripción en una línea y sin comillas; `ps_quote` la escapa."""
     return (text or "Punto de PC Guardian").replace("'", "").replace("\r", " ").replace("\n", " ")[:200]
 
 
 def create_restore_point(description: str = "PC Guardian - antes de un cambio") -> dict:
     """Crea un punto de restauración. Nunca lanza; informa de por qué no pudo."""
-    script = _PS_CREATE.replace("%DESC%", _clean(description))
+    script = _PS_CREATE.replace("%DESC%", ps_quote(_clean(description)))
     # Checkpoint-Computer puede tardar bastante en equipos con disco lento.
     res = run_ps(script, timeout=180)
 
