@@ -1,3 +1,12 @@
+/* Inter servida en local (licencia OFL en static/fonts): sin llamadas fuera. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/static/fonts/InterVariable.woff2') format('woff2');
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    SHELL LAYOUT — Sidebar + Main (añadido al rediseño, no toca estilos legacy)
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -2451,3 +2460,6 @@ body {
 }
 .sidebar.collapsed .sidebar-footer-version { display: none; }
 .c-boot { background: linear-gradient(135deg, rgba(0,184,148,0.20), rgba(46,213,115,0.10)); }
+
+.perf-ranges { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.perf-ranges [aria-pressed="true"] { outline: 2px solid currentColor; font-weight: 600; }

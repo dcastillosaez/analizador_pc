@@ -142,3 +142,24 @@ def test_la_firma_cacheada_se_sigue_devolviendo(monkeypatch):
         {"Path": "c:\\a.exe", "Status": "Valid", "Signer": "CN=X"}])
     primera = signatures.check_signatures(["c:\\a.exe"])
     assert signatures.check_signatures(["c:\\a.exe"]) == primera != {}
+
+
+class TestTendencias:
+    @pytest.fixture(autouse=True)
+    def base(self, tmp_path, monkeypatch):
+        from analyzer import perf_history
+        monkeypatch.setattr(perf_history, "_DB", str(tmp_path / "perf.db"))
+        self.ph = perf_history
+
+    def test_condensar_conserva_los_picos(self):
+        filas = [{"ts": f"2026-01-01T{h:02d}:{m:02d}", "cpu": 90.0 if (h, m) == (3, 0) else 10.0,
+                  "ram": 50.0, "disk": 50.0, "gpu": None}
+                 for h in range(24) for m in range(0, 60, 5)]
+        puntos = self.ph._condensar(filas, 24, 12)
+        assert len(puntos) <= 13
+        assert max(p["cpu_max"] for p in puntos) == 90.0
+        assert puntos[0]["gpu"] is None
+
+    def test_no_se_pide_mas_de_lo_que_se_conserva(self):
+        self.ph.record(1, 2, 3)
+        assert len(self.ph.get_history(10 ** 9)) == 1

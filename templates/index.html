@@ -5,8 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="api-token" content="{{ api_token }}" />
   <title>PC Guardian — Diagnóstico del Sistema</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="preload" href="/static/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/static/css/style.css?v={{ cache_bust }}" />
   <script>
     (function(){var t=localStorage.getItem('pc-guardian-theme');if(t==='light')document.documentElement.setAttribute('data-theme','light');})();
@@ -1430,6 +1429,15 @@
 
   </div><!-- /#cards-pool -->
 
-  <script src="/static/js/app.js?v={{ cache_bust }}"></script>
+  <script src="/static/js/core.js?v={{ cache_bust }}"></script>
+  <script src="/static/js/navigation.js?v={{ cache_bust }}"></script>
+  <script src="/static/js/scan.js?v={{ cache_bust }}"></script>
+  <script src="/static/js/modules.js?v={{ cache_bust }}"></script>
+  <script src="/static/js/monitor.js?v={{ cache_bust }}"></script>
+  <script src="/static/js/insights.js?v={{ cache_bust }}"></script>
+  <script src="/static/js/manage.js?v={{ cache_bust }}"></script>
+  <script src="/static/js/records.js?v={{ cache_bust }}"></script>
+  <script src="/static/js/tools.js?v={{ cache_bust }}"></script>
+  <script src="/static/js/system.js?v={{ cache_bust }}"></script>
 </body>
 </html>

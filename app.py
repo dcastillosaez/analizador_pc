@@ -221,7 +221,10 @@ def watch_check():
 
 @app.route("/")
 def index():
-    bust = str(int(os.path.getmtime(os.path.join(_BASE, "static", "js", "app.js"))))
+    bust = str(int(max(
+        os.path.getmtime(os.path.join(carpeta, nombre))
+        for carpeta, _, nombres in os.walk(os.path.join(_BASE, "static"))
+        for nombre in nombres)))
     resp = app.make_response(render_template(
         "index.html", cache_bust=bust, app_version=__version__, api_token=_API_TOKEN))
     resp.headers["Cache-Control"] = "no-store"      # el token caduca al reiniciar
@@ -458,7 +461,7 @@ def do_delete_fw_rule():
 
 @app.route("/api/perf/history")
 def perf_history_get():
-    return jsonify(perf_get_history())
+    return jsonify(perf_get_history(request.args.get("hours", 24, type=int)))
 
 @app.route("/api/benchmark/run", methods=["POST"])
 def benchmark_run():
