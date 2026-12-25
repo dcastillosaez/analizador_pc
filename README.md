@@ -2,7 +2,7 @@
 
 Herramienta de diagnóstico local para Windows 10/11 con interfaz web. Analiza el estado del sistema e informa en lenguaje claro, sin jerga técnica.
 
-**Versión 1.0.0** — la versión vive en `analyzer/_version.py` y de ahí sale el pie del sidebar, el endpoint `/api/version` y los metadatos del EXE.
+**Versión 1.1.0** — la versión vive en `analyzer/_version.py` y de ahí sale el pie del sidebar, el endpoint `/api/version` y los metadatos del EXE.
 
 > © 2026 David Castillo
 

@@ -8,7 +8,7 @@ Semver: MAYOR para cambios que rompen, MENOR para módulos o funciones nuevas,
 PARCHE para correcciones.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 APP_NAME = "PC Guardian"
 APP_DESCRIPTION = "Diagnóstico local para Windows 10/11"
