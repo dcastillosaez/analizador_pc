@@ -75,7 +75,14 @@ tests/test_seguridad.py     Tests de la protección de la API y de las operacion
 tests/test_watch.py         Tests de la vigilancia de cambios y del aviso
 templates/index.html        SPA: sidebar + topbar + content-area + secciones history/perf-history
 static/css/style.css        Dark theme + light theme; sin frameworks CSS externos
-static/js/app.js            Vanilla JS — navegación, scan global/individual, renders por módulo
+static/js/*.js              Vanilla JS en scripts clásicos con ámbito global común, cargados
+                            en el orden de index.html: core (apiFetch, tema), navigation,
+                            scan, modules, monitor (incluye escHtml/jsAttr), insights,
+                            manage, records, tools, system
+static/fonts/               Inter variable en local (licencia OFL)
+tests/js/                   Tests del frontend con `node --test`, sin dependencias
+compilar.py                 Genera el EXE; lo usan COMPILAR_EXE.bat y Actions
+.github/workflows/          tests.yml (pytest y node) y exe.yml (compila, prueba y publica)
 por_implementar.md          Backlog con estado actualizado (✓ = implementado)
 ```
 
@@ -109,7 +116,7 @@ por_implementar.md          Backlog con estado actualizado (✓ = implementado)
 | GET | `/api/scan/bios` | Configuración de BIOS/UEFI |
 | GET | `/api/version` | Nombre y versión de la aplicación |
 | GET | `/api/perf/snapshot` | Snapshot en tiempo real (polling 2 s) |
-| GET | `/api/perf/history` | Snapshots últimas 24 h (SQLite) |
+| GET | `/api/perf/history` | Snapshots (`?hours=`, 24 por defecto, máx. 90 días) |
 | GET | `/api/connectivity/speedtest` | Test de descarga ~10 MB |
 | GET | `/api/history` | Lista de escaneos guardados |
 | DELETE | `/api/history/<id>` | Elimina un escaneo del historial |
@@ -180,11 +187,11 @@ Todos los módulos de escaneo devuelven:
 - **Vista de módulo:** barra con botón "← Resumen" y botón "Analizar módulo".
 - **Sidebar:** colapsable a 64 px (solo iconos). Cada item tiene un dot de estado.
 - **Escaneo global:** botón "Escanear Sistema" — ejecuta los módulos con un pool de
-  4 en paralelo (`SCAN_CONCURRENCY` en `app.js`).
+  4 en paralelo (`SCAN_CONCURRENCY` en `scan.js`).
 - **Aviso de privilegios:** banner bajo la topbar cuando la app no corre elevada,
   con botón de reinicio por UAC.
 - **Historial:** sección especial (no card) — tabla de escaneos pasados con comparador.
-- **Tendencias:** sección especial — sparklines SVG de CPU/RAM/disco últimas 24 h.
+- **Tendencias:** sección especial — sparklines SVG de CPU/RAM/disco de 24 h a 90 días (retención en `perf_history.py`).
 
 ## Normas al editar
 
@@ -212,11 +219,12 @@ Todos los módulos de escaneo devuelven:
   llamada, `cpu_percent` devuelve el acumulado desde el arranque y sale 0.0 en todos.
 - Los tests (`python -m pytest tests/ -q`) no tocan el sistema: prueban parsers y
   heurísticas contra salidas fijadas. Si tocas un parser o un umbral, actualízalos.
+  El frontend se prueba con `node --test "tests/js/*.test.js"`.
 - Los umbrales de detección de nombres generados al azar están calibrados sobre nombres
   reales (`analyzer/_text.py`). Subirlos "por si acaso" desactiva la detección entera:
   la entropía máxima de una cadena de 12 caracteres distintos es 3,58.
 - No añadas dependencias externas sin actualizar `requirements.txt`, los
-  `--hidden-import` de `COMPILAR_EXE.bat` si PyInstaller no las detecta, y este fichero.
+  `OCULTOS` de `compilar.py` si PyInstaller no las detecta, y este fichero.
 - **El evento 100 se pide en una consulta aparte.** En un equipo con muchos retrasos,
   los eventos 101 copan el tope de resultados y expulsan al 100, que es el único que
   trae los tiempos del arranque: quedaba una lista de culpables sin el total.
@@ -233,7 +241,7 @@ Todos los módulos de escaneo devuelven:
   `watch.py` devuelven `None` si fallan y se conserva la foto anterior; además hay una
   foto por nivel de privilegios, porque sin elevación no se ven las mismas tareas.
 - **La versión vive solo en `analyzer/_version.py`.** De ahí salen el pie del sidebar
-  (por Jinja), `/api/version` y `version_info.txt`, que `COMPILAR_EXE.bat` regenera
+  (por Jinja), `/api/version` y `version_info.txt`, que `compilar.py` regenera
   antes de compilar. Al subirla, actualiza también el encabezado del README y pon
   el tag de git correspondiente.
 - **El área de cadenas de SMBIOS acaba en dos nulos, no en uno.** Una estructura sin
@@ -247,7 +255,9 @@ Todos los módulos de escaneo devuelven:
   clave `UserChoice` con un hash sobre SID + extensión + ProgId cuyo algoritmo no está
   documentado; si se escribe el ProgId a mano, el sistema detecta la manipulación y
   revierte la asociación. Por eso `defaults.py` solo lee y abre `ms-settings:defaultapps`.
-- **Toda llamada a la API desde `app.js` usa `apiFetch`, nunca `fetch`.** El servidor
+- **Un script nuevo en `static/js/` se añade también a `index.html`**, en su orden: el
+  código de primer nivel solo ve lo declarado en los scripts anteriores.
+- **Toda llamada a la API desde el JavaScript usa `apiFetch`, nunca `fetch`.** El servidor
   rechaza con un 403 las escrituras sin el token de sesión (`X-PCGuardian-Token`), con
   un `Origin` ajeno o con un `Host` que no sea local: escuchar en 127.0.0.1 no impide
   que otra web abierta en el navegador lance peticiones a este puerto.

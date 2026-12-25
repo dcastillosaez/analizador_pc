@@ -279,7 +279,8 @@ class TestIdDeDispositivo:
 # ── Frontend ──────────────────────────────────────────────────────────────────
 
 class TestFrontend:
-    JS = (RAIZ / "static" / "js" / "app.js").read_text(encoding="utf-8")
+    JS = "\n".join(f.read_text(encoding="utf-8")
+                   for f in sorted((RAIZ / "static" / "js").glob("*.js")))
 
     def test_los_onclick_no_meten_texto_a_mano_entre_comillas(self):
         """escHtml no escapa `\\`: 'PCI\\VEN' llegaba al servidor como 'PCIVEN'."""

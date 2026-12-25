@@ -5,7 +5,7 @@
 ## Rendimiento y recursos
 
 - [x] **Monitor en tiempo real** — gráficas de CPU/RAM/disco/GPU que se refrescan cada 2 segundos
-- [x] **Historial de rendimiento** — guardar snapshots en SQLite y ver tendencias en el tiempo
+- [x] **Historial de rendimiento** — guardar snapshots en SQLite y ver tendencias en el tiempo, de 24 h a 90 días
 - [x] **Procesos pesados** — lista en tiempo real de los 10 procesos que más CPU/RAM consumen, con PID, ruta y opción de terminarlos
 - [x] **Benchmark rápido** — test de rendimiento de CPU (cálculo de primos) y disco (lectura/escritura secuencial) con puntuación comparable entre sesiones
 
@@ -94,6 +94,8 @@
 - [x] **Versionado de la aplicación** — constante única en `analyzer/_version.py`, visible en el pie del sidebar, servida por `/api/version` e incrustada en los metadatos del EXE
 - [x] **Análisis del arranque lento** — tiempos reales del arranque y los programas, servicios, controladores y tareas que lo alargan, del log de rendimiento de Windows (requiere elevación)
 - [x] **Integración continua** — GitHub Actions ejecuta la suite en `windows-latest` con Python 3.12 y 3.13 en cada push y pull request
+- [x] **Frontend mantenible** — JavaScript dividido por áreas, con tests en `node --test`, e Inter servida en local
+- [x] **EXE desde Actions** — se compila y se prueba en cada pull request; las etiquetas `v*` publican una release
 - [ ] **Comparar la BIOS con la última del fabricante** — hoy solo se avisa por antigüedad; haría falta consultar la web del fabricante por modelo de placa
 - [ ] **Ajustes de BIOS por WMI en equipos HP, Dell y Lenovo** — el módulo ya detecta si el fabricante los expone, falta leerlos y ofrecer los cambios que permitan
 

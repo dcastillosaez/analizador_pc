@@ -23,6 +23,15 @@ El navegador se abre automáticamente en `http://127.0.0.1:8765`.
 COMPILAR_EXE.bat        # genera dist/PCGuardian.exe
 ```
 
+GitHub Actions lo compila en cada pull request (artefacto `PCGuardian`) y, al subir una etiqueta `vX.Y.Z` que coincida con la versión, lo publica como release.
+
+### Tests
+
+```bash
+python -m pytest tests/ -q
+node --test "tests/js/*.test.js"
+```
+
 ### PC ajena (instalación automática de Python)
 
 ```bash
@@ -107,7 +116,7 @@ Inventario completo vía registro de Windows (3 hives). Versión, fabricante, fe
 Polling cada 2 s a `/api/perf/snapshot`. Sparklines de CPU, RAM, disco y GPU sin librerías externas.
 
 ### 21. Tendencias de rendimiento — `analyzer/perf_history.py`
-PC Guardian guarda automáticamente un snapshot cada 5 minutos en SQLite. La vista **Tendencias** muestra gráficas SVG de CPU, RAM, disco y GPU de las últimas 24 h.
+PC Guardian guarda automáticamente un snapshot cada 5 minutos en SQLite. La vista **Tendencias** muestra gráficas SVG de CPU, RAM, disco y GPU de las últimas 24 h, 7, 30 o 90 días. En los periodos largos la línea es la media de cada tramo y el máximo es el real.
 
 ### 22. Servicios — `analyzer/services.py`
 Servicios automáticos en ejecución con detección de rutas sospechosas.
@@ -183,7 +192,7 @@ Toggle en la barra superior. Persiste en `localStorage`.
 │  Arranque    ●   │                                                      │
 │  Drivers     ●   │  HISTORIAL: tabla de escaneos + comparador           │
 │  Inventario  ●   │                                                      │
-│  Servicios   ●   │  TENDENCIAS: gráficas SVG CPU/RAM/disco 24 h        │
+│  Servicios   ●   │  TENDENCIAS: gráficas SVG CPU/RAM/disco 90 d        │
 │  Programas   ●   │                                                      │
 │                  │                                                      │
 │ SEGURIDAD        │                                                      │
@@ -252,7 +261,7 @@ Toggle en la barra superior. Persiste en `localStorage`.
 | GET | `/api/scan/bios` | Configuración de BIOS/UEFI |
 | GET | `/api/version` | Nombre y versión de la aplicación |
 | GET | `/api/perf/snapshot` | Snapshot tiempo real (polling 2 s) |
-| GET | `/api/perf/history` | Snapshots últimas 24 h |
+| GET | `/api/perf/history` | Snapshots (`?hours=`, 24 por defecto, hasta 90 días) |
 | GET | `/api/connectivity/speedtest` | Test de descarga |
 | GET | `/api/history` | Lista escaneos guardados |
 | DELETE | `/api/history/<id>` | Elimina escaneo del historial |
