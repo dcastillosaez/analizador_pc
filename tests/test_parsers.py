@@ -374,8 +374,21 @@ class TestProteccionesDePlataforma:
     def test_secure_boot_activo(self):
         assert hardening._check_secure_boot({"SecureBoot": True})["status"] == "ok"
 
-    def test_secure_boot_no_consultable_no_es_error(self):
+    @pytest.mark.parametrize("registro,esperado", [(1, "Activado"), (0, "Desactivado")])
+    def test_secure_boot_sin_elevacion_se_lee_del_registro(self, monkeypatch, registro, esperado):
+        monkeypatch.setattr(hardening, "_reg_dword", lambda *a: registro)
+        assert hardening._check_secure_boot({"SecureBoot": None})["value"] == esperado
+
+    def test_tpm_visto_como_dispositivo_no_es_ausente(self):
+        r = hardening._check_tpm({"TpmDevice": True})
+        assert r["status"] == "ok" and r["value"] == "Presente"
+
+    def test_tpm_sin_datos_es_desconocido_y_no_ausente(self):
+        assert hardening._check_tpm({"TpmDevice": False})["value"] == "Desconocido"
+
+    def test_secure_boot_no_consultable_no_es_error(self, monkeypatch):
         # En equipos con BIOS heredada la consulta simplemente no responde.
+        monkeypatch.setattr(hardening, "_reg_dword", lambda *a: None)
         assert hardening._check_secure_boot({"SecureBoot": None})["status"] == "warning"
 
     def test_disco_sin_cifrar(self):
@@ -442,6 +455,15 @@ class TestPuntosDeRestauracion:
                             lambda *a, **k: _shell.ShellResult(returncode=1, stdout="ERR=System Restore is disabled"))
         res = restore.create_restore_point("prueba")
         assert "protección del sistema está desactivada" in res["message"]
+
+    @pytest.mark.parametrize("datos,esperado", [
+        ({"Enabled": True}, "Desconocido"),                    # acceso denegado
+        ({"Enabled": True, "Queried": True}, "Sin puntos"),
+        ({"Enabled": True, "Queried": True, "LastCreation": "x"}, "Con puntos"),
+    ])
+    def test_no_poder_consultar_no_es_no_tener_puntos(self, monkeypatch, datos, esperado):
+        monkeypatch.setattr(restore, "run_ps_json", lambda *a, **k: datos)
+        assert hardening._check_restore()["value"] == esperado
 
     def test_creacion_correcta(self, monkeypatch):
         from analyzer import _shell
@@ -1184,3 +1206,26 @@ class TestRuntimesCompartidos:
         assert "Administrador de tareas" not in item["message"]
         assert "aplicación" in item["message"].lower()
         assert item["status"] == "ok"
+
+
+class TestFalsosPositivosDeRed:
+    @pytest.mark.parametrize("proc", ["services.exe", "lsass.exe", "svchost.exe"])
+    def test_puerto_rpc_de_windows_no_avisa(self, proc):
+        items = network._classify_ports([{"ip": "::", "port": 1032, "pid": 1, "proc": proc}])
+        assert [i["status"] for i in items] == ["ok"]
+
+    def test_otro_proceso_en_el_mismo_puerto_si_avisa(self):
+        items = network._classify_ports([{"ip": "::", "port": 1032, "pid": 1, "proc": "x.exe"}])
+        assert items[0]["status"] == "warning"
+
+    def test_hosts_con_bom_y_entradas_de_docker(self, tmp_path):
+        hosts = tmp_path / "hosts"
+        hosts.write_text("# Copyright\n192.168.1.170 host.docker.internal\n"
+                         "127.0.0.1 kubernetes.docker.internal\n", encoding="utf-8-sig")
+        assert network._check_hosts(str(hosts))[0]["status"] == "ok"
+
+    def test_un_nombre_de_docker_hacia_internet_si_avisa(self, tmp_path):
+        hosts = tmp_path / "hosts"
+        hosts.write_text("8.8.8.8 host.docker.internal\n1.2.3.4 banco.example\n",
+                         encoding="utf-8-sig")
+        assert network._check_hosts(str(hosts))[0]["value"] == "2 entradas"
