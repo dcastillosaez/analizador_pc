@@ -49,6 +49,8 @@ try {
 }
 try {
   $p = Get-ComputerRestorePoint -EA Stop | Sort-Object CreationTime -Descending | Select-Object -First 1
+  # Sin esta marca, «acceso denegado» y «no hay ningún punto» eran lo mismo.
+  $out.Queried = $true
   if ($p) {
     $out.LastDescription = $p.Description
     $out.LastCreation    = $p.CreationTime
@@ -100,6 +102,7 @@ def restore_status() -> dict:
     if isinstance(datos, list):
         datos = datos[0] if datos else {}
     return {
+        "queried": bool(datos.get("Queried")),
         "enabled": datos.get("Enabled"),
         "last_creation": datos.get("LastCreation"),
         "last_description": datos.get("LastDescription"),

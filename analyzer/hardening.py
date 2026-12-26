@@ -20,11 +20,21 @@ $out = @{}
 try { $out.SecureBoot = [bool](Confirm-SecureBootUEFI -ErrorAction Stop) }
 catch { $out.SecureBoot = $null }
 
+# Sin elevación Get-Tpm no falla: devuelve los campos vacíos, y [bool] de un
+# vacío es False, que se leía como «no hay TPM».
 try {
   $t = Get-Tpm -ErrorAction Stop
-  $out.TpmPresent = [bool]$t.TpmPresent
-  $out.TpmReady   = [bool]$t.TpmReady
-} catch { $out.TpmPresent = $null; $out.TpmReady = $null }
+  if ($t.TpmPresent -is [bool]) {
+    $out.TpmPresent = $t.TpmPresent
+    $out.TpmReady   = [bool]$t.TpmReady
+  }
+} catch { }
+
+# El dispositivo sí se ve sin elevación: MSFT0101 es TPM 2.0 y PNP0C31, TPM 1.2.
+try {
+  $out.TpmDevice = [bool](Get-PnpDevice -Class SecurityDevices -PresentOnly -ErrorAction Stop |
+    Where-Object { $_.InstanceId -match 'MSFT0101|PNP0C31' -and $_.Status -eq 'OK' })
+} catch { }
 
 try {
   $vols = Get-BitLockerVolume -ErrorAction Stop |
@@ -71,6 +81,12 @@ def _item(name, status, message, value, detail=""):
 def _check_secure_boot(d) -> dict:
     sb = d.get("SecureBoot")
     if sb is None:
+        # La consulta de PowerShell exige administrador; el registro, no.
+        valor = _reg_dword(winreg.HKEY_LOCAL_MACHINE,
+                           r"SYSTEM\CurrentControlSet\Control\SecureBoot\State",
+                           "UEFISecureBootEnabled")
+        sb = None if valor is None else valor == 1
+    if sb is None:
         return _item("Arranque seguro (Secure Boot)", "warning",
                      "No se pudo consultar el estado. En equipos con BIOS antigua (MBR) no existe esta protección.",
                      "Desconocido",
@@ -87,6 +103,11 @@ def _check_secure_boot(d) -> dict:
 
 def _check_tpm(d) -> dict:
     presente, listo = d.get("TpmPresent"), d.get("TpmReady")
+    if presente is None and d.get("TpmDevice"):
+        return _item("Chip TPM", "ok",
+                     "Presente y funcionando. Para saber si está inicializado hacen falta "
+                     "permisos de administrador.",
+                     "Presente")
     if presente is None:
         return _item("Chip TPM", "warning",
                      "No se pudo consultar el TPM. Suele requerir permisos de administrador.",
@@ -231,6 +252,11 @@ def _check_smartscreen() -> dict:
 def _check_restore() -> dict:
     """La red de seguridad para deshacer un cambio que salió mal."""
     estado = restore_status()
+    if not estado.get("queried"):
+        return _item("Restaurar sistema", "warning",
+                     "No se pudo consultar si hay puntos de restauración. Hacen falta "
+                     "permisos de administrador.",
+                     "Desconocido")
     if estado.get("enabled") and estado.get("last_creation"):
         return _item("Restaurar sistema", "ok",
                      "La protección del sistema está activa y hay puntos de restauración guardados.",

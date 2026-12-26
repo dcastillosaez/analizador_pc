@@ -1,4 +1,6 @@
 """Red — puertos abiertos y archivo hosts. Sin subprocesos: psutil + lectura directa."""
+import ipaddress
+
 import psutil
 
 SAFE_PORTS = {
@@ -8,6 +10,28 @@ SAFE_PORTS = {
 
 
 LOOPBACK = {"127.0.0.1", "::1"}
+
+# Procesos de Windows que abren puertos RPC dinámicos. El rango dinámico no
+# siempre empieza en 49152 (hay equipos donde empieza en 1024), así que no basta
+# con filtrar por número. Si alguien se hace pasar por uno de ellos, lo detecta
+# el módulo de seguridad por la ruta y el número de instancias.
+RPC_PROCS = {"services.exe", "lsass.exe", "wininit.exe", "svchost.exe", "spoolsv.exe"}
+
+# Nombres que Docker Desktop añade al archivo hosts.
+DOCKER_HOSTS = {"host.docker.internal", "gateway.docker.internal",
+                "kubernetes.docker.internal"}
+
+HOSTS_PATH = r"C:\Windows\System32\drivers\etc\hosts"
+
+
+def _is_docker_entry(line: str) -> bool:
+    """Solo si apunta a este equipo o a la red local: hacia fuera sería otra cosa."""
+    ip, *names = line.split("#")[0].split()
+    try:
+        privada = ipaddress.ip_address(ip).is_private
+    except ValueError:
+        return False
+    return privada and bool(names) and all(n.lower() in DOCKER_HOSTS for n in names)
 
 
 def _classify_ports(entries: list[dict]) -> list[dict]:
@@ -30,6 +54,8 @@ def _classify_ports(entries: list[dict]) -> list[dict]:
             continue
         ip   = e.get("ip") or ""
         proc = e.get("proc") or "desconocido"
+        if port >= 1024 and proc.lower() in RPC_PROCS:
+            continue
         # Un mismo servicio suele escuchar en IPv4 e IPv6 a la vez: un aviso basta
         if (port, proc) in vistos:
             continue
@@ -93,17 +119,18 @@ def _check_ports() -> list[dict]:
             "value": "Error", "detail": str(e)[:80]}]
 
 
-def _check_hosts() -> list[dict]:
-    path = r"C:\Windows\System32\drivers\etc\hosts"
+def _check_hosts(path: str = HOSTS_PATH) -> list[dict]:
     try:
-        with open(path, encoding="utf-8", errors="ignore") as f:
+        # utf-8-sig: con BOM, el primer comentario no empezaba por «#» y contaba.
+        with open(path, encoding="utf-8-sig", errors="ignore") as f:
             active = [l.strip() for l in f
                       if l.strip() and not l.strip().startswith("#")]
         legit = {
             "127.0.0.1 localhost", "::1 localhost",
             "127.0.0.1       localhost", "::1             localhost",
         }
-        suspicious = [l for l in active if l not in legit]
+        suspicious = [l for l in active
+                      if l not in legit and not _is_docker_entry(l)]
         if suspicious:
             return [{"name": "Archivo Hosts", "status": "warning",
                 "message": (f"El archivo hosts tiene {len(suspicious)} entrada(s) personalizadas. "
